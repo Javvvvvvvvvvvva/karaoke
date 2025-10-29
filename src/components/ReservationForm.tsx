@@ -1,0 +1,767 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { format, addDays, addMonths, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isBefore, parseISO, isAfter, isEqual } from 'date-fns';
+
+const reservationSchema = z.object({
+  name: z.string().min(2, 'Name must be at least 2 characters'),
+  phone: z.string().min(10, 'Please enter a valid phone number'),
+  email: z.string().email().optional().or(z.literal('')),
+  date: z.string().min(1, 'Please select a date'),
+  startTime: z.string().min(1, 'Please select a start time'),
+  endTime: z.string().min(1, 'End time is required'), // 자동 계산되지만 검증용으로 유지
+  duration: z.string().min(1, 'Please select a duration'),
+  guests: z.number().min(1, 'At least 1 guest required').max(15, 'Maximum 15 guests'),
+  dob: z.string().min(1, 'Date of birth is required'),
+  notes: z.string().optional(),
+  termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
+  ageConfirmed: z.boolean().refine(val => val === true, 'You must be 21 or older'),
+});
+
+export type ReservationForm = z.infer<typeof reservationSchema>;
+
+interface ReservationFormProps {
+  onSubmit: (data: ReservationForm) => void;
+  isSubmitting?: boolean;
+}
+
+export default function ReservationForm({ onSubmit, isSubmitting = false }: ReservationFormProps) {
+  const [currentStep, setCurrentStep] = useState(1);
+  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [selectedRoom, setSelectedRoom] = useState<'small' | 'large' | null>(null);
+  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [busyTimes, setBusyTimes] = useState<Array<{ startTime: string; endTime: string }>>([]);
+  const [loadingBusyTimes, setLoadingBusyTimes] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+    watch,
+    setValue,
+    trigger,
+  } = useForm<ReservationForm>({
+    resolver: zodResolver(reservationSchema),
+    defaultValues: {
+      duration: '',
+    },
+  });
+
+  const watchedDate = watch('date');
+  const watchedGuests = watch('guests');
+
+  // Generate calendar dates
+  const today = new Date();
+  const minDate = addDays(today, 2); // 2 days from today
+  
+  const generateCalendarDates = () => {
+    const monthStart = startOfMonth(currentMonth);
+    const monthEnd = endOfMonth(currentMonth);
+    const calendarStart = startOfWeek(monthStart);
+    const calendarEnd = endOfWeek(monthEnd);
+    
+    return eachDayOfInterval({
+      start: calendarStart,
+      end: calendarEnd
+    });
+  };
+
+  const isDateAvailable = (date: Date) => {
+    return !isBefore(date, minDate);
+  };
+
+  const handleDateSelect = (date: Date) => {
+    if (isDateAvailable(date)) {
+      const dateString = format(date, 'yyyy-MM-dd');
+      setSelectedDate(dateString);
+      setValue('date', dateString);
+      trigger('date');
+      
+      // Reset time selections when date changes
+      setValue('startTime', '');
+      setValue('endTime', '');
+    }
+  };
+
+  const goToPreviousMonth = () => {
+    setCurrentMonth(addMonths(currentMonth, -1));
+  };
+
+  const goToNextMonth = () => {
+    setCurrentMonth(addMonths(currentMonth, 1));
+  };
+
+  // 구글 캘린더에서 예약된 시간 조회
+  useEffect(() => {
+    const fetchBusyTimes = async () => {
+      if (!selectedDate) {
+        setBusyTimes([]);
+        return;
+      }
+
+      setLoadingBusyTimes(true);
+      try {
+        const response = await fetch(`/api/calendar/available-times?date=${selectedDate}`);
+        const data = await response.json();
+        
+        if (data.busySlots) {
+          setBusyTimes(data.busySlots);
+        } else {
+          setBusyTimes([]);
+        }
+      } catch (error) {
+        console.error('Error fetching busy times:', error);
+        setBusyTimes([]);
+      } finally {
+        setLoadingBusyTimes(false);
+      }
+    };
+
+    fetchBusyTimes();
+  }, [selectedDate]);
+
+  // 특정 시간이 예약되어 있는지 확인
+  const isTimeSlotBusy = (time: string) => {
+    if (busyTimes.length === 0) return false;
+    
+    const [hour, minute] = time.split(':').map(Number);
+    const timeMinutes = hour * 60 + minute;
+
+    return busyTimes.some((busy) => {
+      const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
+      const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
+      const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
+      const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
+
+      // 시간이 예약된 시간대 안에 있으면 예약 불가
+      // 시작 시간과 종료 시간 사이에 있으면 비활성화
+      return timeMinutes >= busyStartMinutes && timeMinutes < busyEndMinutes;
+    });
+  };
+
+  // Generate time slots based on day of week
+  const generateTimeSlots = (date: string) => {
+    if (!date) return [];
+    
+    const selectedDate = parseISO(date);
+    const dayOfWeek = selectedDate.getDay(); // 0 = Sunday, 1 = Monday, etc.
+    
+    const slots = [];
+    
+    // Weekdays (Mon-Thu, Sun): 30min, 1hr, 2hr sessions
+    if ([0, 1, 2, 3].includes(dayOfWeek)) {
+      for (let hour = 11; hour < 20; hour++) {
+        slots.push(`${hour.toString().padStart(2, '0')}:00`);
+        slots.push(`${hour.toString().padStart(2, '0')}:30`);
+      }
+    }
+    // Thursday: extended hours
+    else if (dayOfWeek === 4) {
+      for (let hour = 11; hour < 23; hour++) {
+        slots.push(`${hour.toString().padStart(2, '0')}:00`);
+        slots.push(`${hour.toString().padStart(2, '0')}:30`);
+      }
+    }
+    // Friday & Saturday: max 2 hours, extended hours
+    else if ([5, 6].includes(dayOfWeek)) {
+      for (let hour = 11; hour < 25; hour++) {
+        const displayHour = hour > 23 ? hour - 24 : hour;
+        slots.push(`${displayHour.toString().padStart(2, '0')}:00`);
+        slots.push(`${displayHour.toString().padStart(2, '0')}:30`);
+      }
+    }
+    
+    return slots;
+  };
+
+
+  // 시작 시간과 duration으로 종료 시간 계산
+  const calculateEndTime = (startTime: string, duration: string): string => {
+    if (!startTime || !duration) return '';
+    
+    const [hours, minutes] = startTime.split(':').map(Number);
+    const durationMinutes = parseFloat(duration) * 60;
+    
+    const startDate = new Date();
+    startDate.setHours(hours, minutes, 0, 0);
+    
+    const endDate = new Date(startDate.getTime() + durationMinutes * 60000);
+    
+    return `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`;
+  };
+
+  // Duration 변경 핸들러
+  const handleDurationChange = (duration: string) => {
+    setValue('duration', duration);
+    
+    const startTime = watch('startTime');
+    if (startTime) {
+      const endTime = calculateEndTime(startTime, duration);
+      setValue('endTime', endTime);
+      
+      // 금요일/토요일 2시간 제한 확인
+      if (selectedDate) {
+        const selectedDateObj = parseISO(selectedDate);
+        const dayOfWeek = selectedDateObj.getDay();
+        
+        if ([5, 6].includes(dayOfWeek) && parseFloat(duration) > 2) {
+          alert('Friday and Saturday reservations are limited to a maximum of 2 hours.');
+          setValue('duration', '');
+          setValue('endTime', '');
+          return;
+        }
+      }
+    }
+    trigger('duration');
+    trigger('endTime');
+  };
+
+  // Start Time 변경 핸들러
+  const handleStartTimeChange = (startTime: string) => {
+    setValue('startTime', startTime);
+    
+    const duration = watch('duration');
+    if (duration) {
+      const endTime = calculateEndTime(startTime, duration);
+      setValue('endTime', endTime);
+      trigger('endTime');
+    }
+    trigger('startTime');
+  };
+
+  // 호환성을 위한 함수 (endTime 직접 선택은 더 이상 사용하지 않음)
+  const handleTimeChange = (field: 'startTime' | 'endTime', value: string) => {
+    if (field === 'startTime') {
+      handleStartTimeChange(value);
+    } else {
+      setValue(field, value);
+      trigger(field);
+    }
+  };
+
+  const handleRoomSelection = (roomType: 'small' | 'large') => {
+    setSelectedRoom(roomType);
+    // Auto-set guests based on room capacity
+    if (roomType === 'small') {
+      setValue('guests', Math.min(watchedGuests || 4, 4));
+    } else {
+      setValue('guests', Math.max(watchedGuests || 1, 1));
+    }
+  };
+
+  const nextStep = async () => {
+    let isValid = false;
+    
+    if (currentStep === 1) {
+      // For step 1, only validate date
+      isValid = selectedDate !== '';
+    } else if (currentStep === 2) {
+      // For step 2, validate room, start time and duration
+      const startTime = watch('startTime');
+      const duration = watch('duration');
+      isValid = selectedRoom !== null && startTime !== '' && duration !== '';
+    } else if (currentStep === 3) {
+      // For step 3, validate required fields
+      const name = watch('name');
+      const phone = watch('phone');
+      const guests = watch('guests');
+      const dob = watch('dob');
+      isValid = name !== '' && phone !== '' && guests > 0 && dob !== '';
+    } else if (currentStep === 4) {
+      // For step 4, validate checkboxes
+      const ageConfirmed = watch('ageConfirmed');
+      const termsAgreed = watch('termsAgreed');
+      isValid = ageConfirmed && termsAgreed;
+    } else {
+      // For other steps, validate the form
+      isValid = await trigger();
+    }
+    
+    if (isValid && currentStep < 4) {
+      setCurrentStep(currentStep + 1);
+    }
+  };
+
+  const prevStep = () => {
+    if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const onFormSubmit = async (data: ReservationForm) => {
+    onSubmit(data);
+  };
+
+  return (
+    <div className="w-full px-0">
+      {/* Progress Steps */}
+      <div className="flex justify-center mb-10 lg:mb-16">
+        {[1, 2, 3, 4].map((step) => (
+          <div key={step} className="flex items-center">
+            <div
+              className={`w-10 h-10 lg:w-14 lg:h-14 rounded-full border-2 flex items-center justify-center text-base lg:text-xl ${
+                step <= currentStep
+                  ? 'border-white bg-white text-black'
+                  : 'border-white/30 text-white/50'
+              }`}
+            >
+              {step}
+            </div>
+            {step < 4 && (
+              <div
+                className={`w-16 lg:w-24 h-0.5 mx-4 lg:mx-6 ${
+                  step < currentStep ? 'bg-white' : 'bg-white/30'
+                }`}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+
+      <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-10 lg:space-y-16">
+        {/* Step 1: Date Selection */}
+        {currentStep === 1 && (
+          <div className="card">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Date</h2>
+            
+            {/* Calendar Header */}
+            <div className="flex justify-between items-center mb-6 sm:mb-8 lg:mb-10">
+              <button
+                type="button"
+                onClick={goToPreviousMonth}
+                className="p-2 sm:p-3 lg:p-4 rounded-lg bg-gray-700 text-white hover:bg-gray-600 transition-colors"
+              >
+                <svg className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+              
+              <h3 className="text-xl sm:text-2xl lg:text-3xl font-serif text-white">
+                {format(currentMonth, 'MMMM yyyy')}
+              </h3>
+              
+              <button
+                type="button"
+                onClick={goToNextMonth}
+                className="p-2 sm:p-3 lg:p-4 rounded-lg bg-gray-700 text-white hover:bg-gray-600 transition-colors"
+              >
+                <svg className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+            
+            {/* Calendar Grid */}
+            <div className="grid grid-cols-7 gap-3 sm:gap-4 lg:gap-5">
+              {/* Day Headers */}
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                <div key={day} className="text-center text-sm sm:text-base lg:text-lg font-medium text-gray-400 py-3 sm:py-4 lg:py-5">
+                  {day}
+                </div>
+              ))}
+              
+              {/* Calendar Days */}
+              {generateCalendarDates().map((date) => {
+                const dateString = format(date, 'yyyy-MM-dd');
+                const isAvailable = isDateAvailable(date);
+                const isSelected = selectedDate === dateString;
+                const isCurrentMonth = isSameMonth(date, currentMonth);
+                
+                return (
+                  <button
+                    key={dateString}
+                    type="button"
+                    onClick={() => handleDateSelect(date)}
+                    disabled={!isAvailable}
+                    className={`p-4 sm:p-5 lg:p-6 rounded-lg text-center transition-all duration-200 min-h-[60px] sm:min-h-[70px] lg:min-h-[80px] flex items-center justify-center ${
+                      isSelected
+                        ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
+                        : isAvailable && isCurrentMonth
+                        ? 'bg-gray-800 text-white hover:bg-gray-700 hover:scale-105'
+                        : isCurrentMonth
+                        ? 'bg-gray-900 text-gray-500 cursor-not-allowed'
+                        : 'bg-transparent text-gray-600'
+                    }`}
+                  >
+                    <div className="text-base sm:text-lg lg:text-xl font-medium">
+                      {format(date, 'd')}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            
+            {/* Available Dates Notice */}
+            <div className="mt-6 sm:mt-8 lg:mt-10 text-center">
+              <p className="text-sm sm:text-base lg:text-lg text-gray-400">
+                Available dates are highlighted. Minimum 2 days advance booking required.
+              </p>
+            </div>
+            {errors.date && (
+              <p className="text-red-400 text-sm mt-2">{errors.date.message}</p>
+            )}
+            <div className="flex justify-end mt-8 sm:mt-10 lg:mt-12">
+              <button
+                type="button"
+                onClick={nextStep}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!selectedDate}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: Room & Time Selection */}
+        {currentStep === 2 && (
+          <div className="card">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Room & Time</h2>
+            
+            {/* Room Selection */}
+            <div className="mb-6 sm:mb-8 lg:mb-10">
+              <h3 className="text-lg sm:text-xl lg:text-2xl font-serif mb-4 sm:mb-6 lg:mb-8">Room Type</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 lg:gap-8">
+                <button
+                  type="button"
+                  onClick={() => handleRoomSelection('small')}
+                  className={`p-6 sm:p-8 lg:p-10 rounded-lg border text-left transition-all duration-200 hover:scale-105 ${
+                    selectedRoom === 'small'
+                      ? 'border-yellow-500 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
+                      : 'border-gray-600 hover:border-gray-500 bg-gray-800 hover:bg-gray-700'
+                  }`}
+                >
+                  <div className="font-medium text-lg sm:text-xl lg:text-2xl">Small Room</div>
+                  <div className="text-sm sm:text-base lg:text-lg opacity-70">Up to 8 people</div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$37/hour</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRoomSelection('large')}
+                  className={`p-6 sm:p-8 lg:p-10 rounded-lg border text-left transition-all duration-200 hover:scale-105 ${
+                    selectedRoom === 'large'
+                      ? 'border-yellow-500 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
+                      : 'border-gray-600 hover:border-gray-500 bg-gray-800 hover:bg-gray-700'
+                  }`}
+                >
+                  <div className="font-medium text-lg sm:text-xl lg:text-2xl">Large Room</div>
+                  <div className="text-sm sm:text-base lg:text-lg opacity-70">Up to 15 people</div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$47/hour</div>
+                </button>
+              </div>
+            </div>
+
+            {/* Time Selection */}
+            <div className="mb-6 sm:mb-8 lg:mb-10">
+              <h3 className="text-lg sm:text-xl lg:text-2xl font-serif mb-4 sm:mb-6 lg:mb-8">Time</h3>
+              {selectedDate && (() => {
+                const selectedDateObj = parseISO(selectedDate);
+                const dayOfWeek = selectedDateObj.getDay();
+                if ([5, 6].includes(dayOfWeek)) {
+                  return (
+                    <div className="mb-4 sm:mb-6 lg:mb-8 p-3 sm:p-4 lg:p-5 bg-yellow-900/20 border border-yellow-500/30 rounded">
+                      <p className="text-yellow-300 text-sm sm:text-base lg:text-lg">
+                        ⚠️ Friday and Saturday reservations are limited to maximum 2 hours.
+                      </p>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 lg:gap-8">
+                <div>
+                  <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">
+                    Start Time
+                    {loadingBusyTimes && (
+                      <span className="ml-2 text-xs text-gray-400">(Checking availability...)</span>
+                    )}
+                  </label>
+                  <select
+                    {...register('startTime')}
+                    onChange={(e) => handleStartTimeChange(e.target.value)}
+                    className="form-input w-full text-sm sm:text-base lg:text-lg"
+                    disabled={loadingBusyTimes}
+                  >
+                    <option value="">Select start time</option>
+                    {generateTimeSlots(selectedDate).map((time) => {
+                      const isBusy = isTimeSlotBusy(time);
+                      return (
+                        <option 
+                          key={time} 
+                          value={time}
+                          disabled={isBusy}
+                          className={isBusy ? 'text-gray-400' : ''}
+                        >
+                          {time} {isBusy ? '(Unavailable)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {errors.startTime && (
+                    <p className="text-red-400 text-sm mt-1">{errors.startTime.message}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">
+                    Duration
+                    {selectedDate && (() => {
+                      const selectedDateObj = parseISO(selectedDate);
+                      const dayOfWeek = selectedDateObj.getDay();
+                      if ([5, 6].includes(dayOfWeek)) {
+                        return <span className="ml-2 text-xs text-yellow-400">(Max 2 hours for Fri/Sat)</span>;
+                      }
+                      return null;
+                    })()}
+                  </label>
+                  <select
+                    {...register('duration')}
+                    onChange={(e) => handleDurationChange(e.target.value)}
+                    className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  >
+                    <option value="">Select duration</option>
+                    {(() => {
+                      const selectedDateObj = selectedDate ? parseISO(selectedDate) : null;
+                      const dayOfWeek = selectedDateObj?.getDay();
+                      
+                      // 금요일/토요일은 최대 2시간만 가능
+                      if (selectedDateObj && [5, 6].includes(dayOfWeek)) {
+                        return (
+                          <>
+                            <option value="1">1 hour</option>
+                            <option value="1.5">1.5 hours</option>
+                            <option value="2">2 hours</option>
+                          </>
+                        );
+                      }
+                      
+                      // 다른 요일은 1시간, 1.5시간, 2시간 모두 가능
+                      return (
+                        <>
+                          <option value="1">1 hour</option>
+                          <option value="1.5">1.5 hours</option>
+                          <option value="2">2 hours</option>
+                        </>
+                      );
+                    })()}
+                  </select>
+                  {errors.duration && (
+                    <p className="text-red-400 text-sm mt-1">{errors.duration.message}</p>
+                  )}
+                  {watch('startTime') && watch('duration') && (
+                    <p className="text-sm text-gray-400 mt-2">
+                      End time: <span className="text-white font-medium">{calculateEndTime(watch('startTime'), watch('duration'))}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-between mt-8 sm:mt-10 lg:mt-12">
+              <button
+                type="button"
+                onClick={prevStep}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={nextStep}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!selectedRoom}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Guest Information */}
+        {currentStep === 3 && (
+          <div className="card">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Guest Information</h2>
+            
+            <div className="space-y-4 sm:space-y-6 lg:space-y-8">
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Full Name *</label>
+                <input
+                  {...register('name')}
+                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  placeholder="Enter your full name"
+                />
+                {errors.name && (
+                  <p className="text-red-400 text-sm mt-1">{errors.name.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Phone Number *</label>
+                <input
+                  {...register('phone')}
+                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  placeholder="(612) 331-1260"
+                />
+                {errors.phone && (
+                  <p className="text-red-400 text-sm mt-1">{errors.phone.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Email (Optional)</label>
+                <input
+                  {...register('email')}
+                  type="email"
+                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  placeholder="your@email.com"
+                />
+                {errors.email && (
+                  <p className="text-red-400 text-sm mt-1">{errors.email.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Number of Guests *</label>
+                <select
+                  {...register('guests', { valueAsNumber: true })}
+                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                >
+                  {Array.from({ length: selectedRoom === 'small' ? 8 : 15 }, (_, i) => i + 1).map((num) => (
+                    <option key={num} value={num}>
+                      {num} {num === 1 ? 'guest' : 'guests'}
+                    </option>
+                  ))}
+                </select>
+                {errors.guests && (
+                  <p className="text-red-400 text-sm mt-1">{errors.guests.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Date of Birth *</label>
+                <input
+                  {...register('dob')}
+                  type="date"
+                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                />
+                {errors.dob && (
+                  <p className="text-red-400 text-sm mt-1">{errors.dob.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Special Requests</label>
+                <textarea
+                  {...register('notes')}
+                  className="form-input w-full h-32 sm:h-36 lg:h-40 resize-none text-sm sm:text-base lg:text-lg"
+                  placeholder="Any special requests or notes..."
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-between mt-8 sm:mt-10 lg:mt-12">
+              <button
+                type="button"
+                onClick={prevStep}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={nextStep}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 4: Confirmation & Terms */}
+        {currentStep === 4 && (
+          <div className="card">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Confirm & Terms</h2>
+            
+            {/* Reservation Summary */}
+            <div className="bg-black/30 border border-white/20 rounded-lg p-4 sm:p-6 lg:p-8 mb-6 sm:mb-8 lg:mb-10">
+              <h3 className="font-medium text-lg sm:text-xl lg:text-2xl mb-4 sm:mb-6">Reservation Summary</h3>
+              <div className="space-y-3 sm:space-y-4 text-sm sm:text-base lg:text-lg">
+                <div>Date: {selectedDate && format(parseISO(selectedDate), 'EEEE, MMMM dd, yyyy')}</div>
+                <div>Time: {watch('startTime')} - {watch('endTime')} ({watch('duration')} {watch('duration') === '1' ? 'hour' : 'hours'})</div>
+                <div>Room: {selectedRoom === 'small' ? 'Small Room' : 'Large Room'}</div>
+                <div>Guests: {watch('guests')}</div>
+                <div>Name: {watch('name')}</div>
+                <div>Phone: {watch('phone')}</div>
+              </div>
+            </div>
+
+            {/* Terms and Conditions */}
+            <div className="mb-6 sm:mb-8 lg:mb-10">
+              <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Terms & Conditions</h3>
+              <div className="text-xs sm:text-sm lg:text-base text-white/70 space-y-2 sm:space-y-3 max-h-32 sm:max-h-40 lg:max-h-48 overflow-y-auto border border-white/20 rounded p-3 sm:p-4 lg:p-5">
+                <p>• By making a reservation, you agree to our terms and conditions.</p>
+                <p>• You are responsible for any damages or cleaning fees.</p>
+                <p>• Cancellations must be made at least 24 hours in advance.</p>
+                <p>• Same-day bookings are only accepted by phone.</p>
+                <p>• All reservations require manual approval.</p>
+                <p>• You must be 21 or older to make a reservation.</p>
+                <p>• No outside food or drinks allowed.</p>
+                <p>• Management reserves the right to refuse service.</p>
+              </div>
+            </div>
+
+            {/* Checkboxes */}
+            <div className="space-y-4 sm:space-y-6 lg:space-y-8 mb-6 sm:mb-8 lg:mb-10">
+              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5">
+                <input
+                  {...register('ageConfirmed')}
+                  type="checkbox"
+                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
+                />
+                <span className="text-sm sm:text-base lg:text-lg">
+                  I confirm that I am 21 years of age or older *
+                </span>
+              </label>
+              {errors.ageConfirmed && (
+                <p className="text-red-400 text-xs sm:text-sm lg:text-base">{errors.ageConfirmed.message}</p>
+              )}
+
+              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5">
+                <input
+                  {...register('termsAgreed')}
+                  type="checkbox"
+                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
+                />
+                <span className="text-sm sm:text-base lg:text-lg">
+                  I agree to the terms and conditions *
+                </span>
+              </label>
+              {errors.termsAgreed && (
+                <p className="text-red-400 text-xs sm:text-sm lg:text-base">{errors.termsAgreed.message}</p>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row justify-between gap-4 sm:gap-6 lg:gap-8 mt-6 sm:mt-8 lg:mt-10">
+              <button
+                type="button"
+                onClick={prevStep}
+                className="bg-gradient-to-r from-gray-600 to-gray-700 text-white px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-gray-500 hover:to-gray-600 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+              >
+                Submit Reservation
+              </button>
+            </div>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}

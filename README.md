@@ -1,36 +1,160 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Korea Restaurant Karaoke Reservation System
 
-## Getting Started
+A Next.js karaoke reservation system for Korea Restaurant with admin dashboard for managing bookings.
 
-First, run the development server:
+## Features
+
+- **Public Reservation System**: Customers can book karaoke rooms online
+- **Admin Dashboard**: Staff can view, approve, and manage reservations
+- **Email Notifications**: Automatic email confirmations for approved reservations
+- **Date Validation**: Prevents same-day bookings (phone only)
+- **Room Management**: Small rooms ($37/hr) and large room ($47/hr)
+- **Secure Authentication**: Supabase Auth for admin access
+- **Responsive Design**: Mobile-first design with Korea Restaurant aesthetic
+
+## Tech Stack
+
+- **Frontend**: Next.js 14, TypeScript, TailwindCSS
+- **Backend**: Supabase (Database, Auth, Real-time)
+- **Email**: Resend
+- **Styling**: Custom CSS with black background and white outlines
+- **Forms**: React Hook Form with Zod validation
+
+## Setup Instructions
+
+### 1. Environment Variables
+
+Create a `.env.local` file in the root directory:
+
+```env
+# Supabase Configuration
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_url_here
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key_here
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
+
+# Email Configuration (Resend)
+RESEND_API_KEY=your_resend_api_key_here
+
+# App Configuration
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+NEXT_PUBLIC_RESTAURANT_PHONE=(612) 331-1260
+```
+
+### 2. Supabase Setup
+
+1. Create a new Supabase project
+2. Run the SQL migration from `supabase/migrations/001_initial_schema.sql`
+3. Enable Row Level Security (RLS) on all tables
+4. Set up authentication providers
+5. Create admin users in the `admins` table
+
+### 3. Install Dependencies
+
+```bash
+npm install
+```
+
+### 4. Run Development Server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Visit `http://localhost:3000` to see the application.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Database Schema
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Tables
 
-## Learn More
+- **rooms**: Room information (3 small, 1 large)
+- **reservations**: Customer reservations with status tracking
+- **settings**: Business rules and configuration
+- **admins**: Admin user management
+- **audit_logs**: Admin action tracking
 
-To learn more about Next.js, take a look at the following resources:
+### Key Features
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Overlap prevention for reservations
+- Automatic timestamp updates
+- Row Level Security for data protection
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Business Rules
 
-## Deploy on Vercel
+### Booking Rules
+- **Advance Booking**: 2-30 days in advance
+- **Same-day Bookings**: Phone only (not allowed online)
+- **Time Slots**: 
+  - Weekdays: 30min, 1hr, 2hr sessions
+  - Fri/Sat: Max 2 hours
+- **Operating Hours**:
+  - Mon-Wed: 11:00 AM – 8:00 PM
+  - Thu: 11:00 AM – 11:00 PM
+  - Fri-Sat: 11:00 AM – 1:00 AM
+  - Sun: 5:00 PM – 11:00 PM
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Pricing
+- Small Rooms: $37/hour (up to 4 people)
+- Large Room: $47/hour (up to 8 people)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Admin Access
+
+1. Navigate to `/admin/login`
+2. Use admin credentials created in Supabase
+3. Access dashboard at `/admin/dashboard`
+
+## Email Templates
+
+The system includes two email templates:
+- **Reservation Received**: Sent when a reservation is submitted
+- **Reservation Confirmed**: Sent when admin approves a reservation
+
+## API Routes
+
+- `POST /api/reservations/update`: Update reservation status (admin only)
+
+## Deployment
+
+### Vercel (Recommended)
+
+1. Connect your GitHub repository to Vercel
+2. Add environment variables in Vercel dashboard
+3. Deploy automatically on push
+
+### Other Platforms
+
+Ensure you have:
+- Node.js 18+ support
+- Environment variables configured
+- Supabase project accessible
+- Resend API key configured
+
+## Customization
+
+### Styling
+- Modify `src/app/globals.css` for global styles
+- Update `tailwind.config.ts` for theme customization
+- Components use Tailwind classes with custom CSS variables
+
+### Business Rules
+- Update `supabase/migrations/001_initial_schema.sql` for database changes
+- Modify time slot generation in `ReservationForm.tsx`
+- Update email templates in `src/lib/email.ts`
+
+## Security
+
+- Row Level Security enabled on all tables
+- Admin routes protected by middleware
+- Server-side validation for all API routes
+- Secure authentication with Supabase Auth
+
+## Support
+
+For issues or questions:
+- Check Supabase logs for database errors
+- Verify environment variables are set correctly
+- Ensure RLS policies are properly configured
+- Check Resend API key and domain configuration
+
+## License
+
+Private project for Korea Restaurant.
