@@ -95,15 +95,46 @@ export async function createCalendarEvent(
   try {
     const { calendar, calendarId } = getGoogleCalendarClient();
 
+    // ISO 문자열을 America/Chicago 시간대의 로컬 시간으로 변환
+    // Supabase의 TIMESTAMP WITH TIME ZONE은 UTC로 저장되므로,
+    // 이를 America/Chicago 시간대로 변환해야 함
+    const formatForGoogleCalendar = (isoString: string): string => {
+      const date = new Date(isoString);
+      
+      // America/Chicago 시간대로 포맷팅
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Chicago',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      });
+      
+      // 날짜와 시간을 별도로 포맷팅하고 조합
+      const parts = formatter.formatToParts(date);
+      const year = parts.find(p => p.type === 'year')?.value;
+      const month = parts.find(p => p.type === 'month')?.value;
+      const day = parts.find(p => p.type === 'day')?.value;
+      const hour = parts.find(p => p.type === 'hour')?.value;
+      const minute = parts.find(p => p.type === 'minute')?.value;
+      const second = parts.find(p => p.type === 'second')?.value || '00';
+      
+      // ISO 8601 형식 (시간대 정보 없이) - Google Calendar가 timeZone과 함께 해석함
+      return `${year}-${month}-${day}T${hour}:${minute}:${second}`;
+    };
+
     const event = {
       summary,
       description,
       start: {
-        dateTime: startDateTime,
-        timeZone: 'America/Chicago', // 미네소타 시간대 (필요시 수정)
+        dateTime: formatForGoogleCalendar(startDateTime),
+        timeZone: 'America/Chicago', // 미네소타 시간대
       },
       end: {
-        dateTime: endDateTime,
+        dateTime: formatForGoogleCalendar(endDateTime),
         timeZone: 'America/Chicago',
       },
       ...(attendeeEmail && {
