@@ -527,7 +527,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                       const dayOfWeek = selectedDateObj?.getDay();
                       
                       // 금요일/토요일은 최대 2시간만 가능
-                      if (selectedDateObj && [5, 6].includes(dayOfWeek)) {
+                      if (selectedDateObj && dayOfWeek !== undefined && [5, 6].includes(dayOfWeek)) {
                         return (
                           <>
                             <option value="1">1 hour</option>
