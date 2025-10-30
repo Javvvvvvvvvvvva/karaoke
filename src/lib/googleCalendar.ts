@@ -240,10 +240,15 @@ export async function createCalendarEvent(
     // ISO 문자열을 America/Chicago 시간대의 로컬 시간으로 변환
     // Supabase의 TIMESTAMP WITH TIME ZONE은 UTC로 저장되므로,
     // 이를 America/Chicago 시간대로 변환해야 함
-    const formatForGoogleCalendar = (isoString: string): string => {
-      const date = new Date(isoString);
-      
-      // America/Chicago 시간대로 포맷팅
+    const formatForGoogleCalendar = (input: string): string => {
+      // 입력이 "YYYY-MM-DDTHH:mm:ss" 형태(오프셋 없음)이면 America/Chicago 로컬 시간으로 그대로 사용
+      const naivePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+      if (naivePattern.test(input)) {
+        return input; // timeZone 필드가 'America/Chicago'이므로 그대로 올려도 로컬로 해석됨
+      }
+
+      // 그 외(Z 포함 등)는 America/Chicago로 변환한 뒤 반환
+      const date = new Date(input);
       const formatter = new Intl.DateTimeFormat('en-US', {
         timeZone: 'America/Chicago',
         year: 'numeric',
@@ -254,8 +259,6 @@ export async function createCalendarEvent(
         second: '2-digit',
         hour12: false,
       });
-      
-      // 날짜와 시간을 별도로 포맷팅하고 조합
       const parts = formatter.formatToParts(date);
       const year = parts.find(p => p.type === 'year')?.value;
       const month = parts.find(p => p.type === 'month')?.value;
@@ -263,8 +266,6 @@ export async function createCalendarEvent(
       const hour = parts.find(p => p.type === 'hour')?.value;
       const minute = parts.find(p => p.type === 'minute')?.value;
       const second = parts.find(p => p.type === 'second')?.value || '00';
-      
-      // ISO 8601 형식 (시간대 정보 없이) - Google Calendar가 timeZone과 함께 해석함
       return `${year}-${month}-${day}T${hour}:${minute}:${second}`;
     };
 
