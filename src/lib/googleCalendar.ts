@@ -98,6 +98,9 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       
       if (!roomTypeFromEvent) {
         console.log(`  ⚠️ Event "${event.summary}" has no room type info`);
+        console.log(`     Description: ${event.description}`);
+        console.log(`     Summary: ${event.summary}`);
+        // 방 타입을 추출할 수 없으면 스킵 (해당 예약 무시)
         return;
       }
       
@@ -137,6 +140,9 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       const maxCapacity = roomType === 'small' ? 3 : 1;
       const busySlots: Array<{ startTime: string; endTime: string }> = [];
       
+      console.log(`📊 Checking room type ${roomType}, max capacity: ${maxCapacity}`);
+      console.log(`📊 Total time slots with bookings: ${Object.keys(timeSlotBookings).length}`);
+      
       // 연속된 시간대 그룹화
       const timeSlots = Object.keys(timeSlotBookings).sort();
       let currentRangeStart: string | null = null;
@@ -147,17 +153,22 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
         const bookings = timeSlotBookings[timeSlot];
         const count = bookings[roomType] || 0;
         
+        console.log(`  ⏰ Time slot ${timeSlot}: ${count} ${roomType} room(s) booked (max: ${maxCapacity})`);
+        
+        // 가득 찬 경우만 busy로 표시 (예: 스몰방 3개, 라지방 1개)
         if (count >= maxCapacity) {
           if (!currentRangeStart) {
             currentRangeStart = timeSlot;
           }
           currentRangeEnd = timeSlot;
         } else {
+          // 가득 차지 않은 경우 범위 종료
           if (currentRangeStart && currentRangeEnd) {
             busySlots.push({
               startTime: currentRangeStart,
               endTime: currentRangeEnd,
             });
+            console.log(`    ✅ Added busy range: ${currentRangeStart} - ${currentRangeEnd}`);
           }
           currentRangeStart = null;
           currentRangeEnd = null;
@@ -170,9 +181,10 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
           startTime: currentRangeStart,
           endTime: currentRangeEnd,
         });
+        console.log(`    ✅ Added final busy range: ${currentRangeStart} - ${currentRangeEnd}`);
       }
       
-      console.log(`📊 Room type ${roomType}: ${busySlots.length} busy time ranges`);
+      console.log(`📊 Room type ${roomType}: ${busySlots.length} busy time ranges (when all rooms are full)`);
       return busySlots;
     }
     
