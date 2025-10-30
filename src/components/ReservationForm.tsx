@@ -108,8 +108,10 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         const data = await response.json();
         
         if (data.busySlots) {
+          console.log('📅 Received busy slots:', data.busySlots);
           setBusyTimes(data.busySlots);
         } else {
+          console.log('📅 No busy slots');
           setBusyTimes([]);
         }
       } catch (error) {
@@ -130,7 +132,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     const [hour, minute] = time.split(':').map(Number);
     const timeMinutes = hour * 60 + minute;
 
-    return busyTimes.some((busy) => {
+    const isBusy = busyTimes.some((busy) => {
       const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
       const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
       const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
@@ -138,8 +140,16 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
       // 시간이 예약된 시간대 안에 있으면 예약 불가
       // 시작 시간과 종료 시간 사이에 있으면 비활성화
-      return timeMinutes >= busyStartMinutes && timeMinutes < busyEndMinutes;
+      const overlaps = timeMinutes >= busyStartMinutes && timeMinutes < busyEndMinutes;
+      
+      if (overlaps) {
+        console.log(`⏰ Time ${time} is busy (${busy.startTime} - ${busy.endTime})`);
+      }
+      
+      return overlaps;
     });
+    
+    return isBusy;
   };
 
   // Generate time slots based on day of week

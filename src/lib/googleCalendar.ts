@@ -46,6 +46,7 @@ export async function getBusyTimes(date: string) {
     });
 
     const events = response.data.items || [];
+    console.log(`📅 Found ${events.length} events for date ${dateStr}`);
     
     // 예약된 시간대 추출
     const busySlots = events.map((event) => {
@@ -60,14 +61,29 @@ export async function getBusyTimes(date: string) {
       const start = new Date(startDateTime);
       const end = new Date(endDateTime);
       
-      // 로컬 시간대로 변환하여 HH:mm 형식으로 추출
-      const startHours = start.getHours();
-      const startMinutes = start.getMinutes();
-      const endHours = end.getHours();
-      const endMinutes = end.getMinutes();
+      // America/Chicago 시간대로 변환하여 HH:mm 형식으로 추출
+      // 구글 캘린더 이벤트는 America/Chicago 시간대로 저장되므로 같은 시간대로 변환해야 함
+      const formatToChicagoTime = (date: Date): string => {
+        const formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/Chicago',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+        
+        const parts = formatter.formatToParts(date);
+        const hour = parts.find(p => p.type === 'hour')?.value || '00';
+        const minute = parts.find(p => p.type === 'minute')?.value || '00';
+        
+        return `${hour}:${minute}`;
+      };
       
-      const startTime = `${startHours.toString().padStart(2, '0')}:${startMinutes.toString().padStart(2, '0')}`;
-      const endTime = `${endHours.toString().padStart(2, '0')}:${endMinutes.toString().padStart(2, '0')}`;
+      const startTime = formatToChicagoTime(start);
+      const endTime = formatToChicagoTime(end);
+      
+      console.log(`  📌 Event: ${event.summary || 'No title'}`);
+      console.log(`     Original: ${startDateTime} to ${endDateTime}`);
+      console.log(`     Chicago time: ${startTime} to ${endTime}`);
       
       return {
         start: start.toISOString(),
