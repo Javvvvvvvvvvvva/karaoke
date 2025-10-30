@@ -22,20 +22,6 @@ export default function ReservePage() {
 
       // Determine room type from explicit user selection
       const roomType = (data as any)?.selectedRoom === 'large' ? 'large' : 'small';
-      
-      // Get available room of the selected type
-      const { data: rooms, error: roomsError } = await supabase
-        .from('rooms')
-        .select('*')
-        .eq('type', roomType);
-
-      if (roomsError) {
-        throw new Error('Failed to fetch available rooms');
-      }
-
-      if (!rooms?.length) {
-        throw new Error(`No available rooms of type '${roomType}'`);
-      }
 
       // Helper: build America/Chicago offset string (-05:00/-06:00) for the given date
       const getChicagoOffset = (yyyyMmDd: string): string => {
@@ -66,7 +52,7 @@ export default function ReservePage() {
 
       // Create reservation
       const reservationData = {
-        room_id: rooms[0].id,
+        room_id: null,
         name: data.name,
         phone: data.phone,
         email: data.email || null,
@@ -77,6 +63,7 @@ export default function ReservePage() {
         status: 'pending',
         source: 'web',
         guests: data.guests,
+        requested_room_type: roomType,
       };
 
       const { error } = await supabase

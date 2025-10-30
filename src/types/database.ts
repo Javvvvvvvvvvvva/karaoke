@@ -8,7 +8,7 @@ export interface Room {
 
 export interface Reservation {
   id: string
-  room_id: string
+  room_id: string | null
   name: string
   phone: string
   email?: string
@@ -20,6 +20,7 @@ export interface Reservation {
   source: 'web' | 'phone'
   created_at: string
   updated_at: string
+  requested_room_type?: 'small' | 'large'
   room?: Room
 }
 

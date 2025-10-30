@@ -50,26 +50,39 @@ export async function GET(request: NextRequest) {
       const roomIds = (rooms || []).map(r => r.id);
 
       if (roomIds.length > 0) {
-        // 해당 날짜의 pending/approved 예약 조회
+        // 해당 날짜의 pending/approved 예약 조회 (타입 기준: requested_room_type 또는 배정된 room_id의 타입)
         const dayStart = `${date}T00:00:00`;
         const dayEnd = `${date}T23:59:59`;
         const { data: reservations } = await supabase
           .from('reservations')
-          .select('start_time, end_time, room_id, status')
+          .select('start_time, end_time, room_id, status, requested_room_type')
           .in('status', ['pending', 'approved'])
-          .in('room_id', roomIds)
+          .or(
+            [
+              `requested_room_type.eq.${roomType}`,
+              `room_id.in.(${roomIds.join(',')})`,
+            ].join(',')
+          )
           .gte('start_time', dayStart)
           .lte('end_time', dayEnd);
 
-        // 30분 단위로 집계
+        // 30분 단위로 집계 (America/Chicago 기준)
+        const toChicagoTime = (iso: string): { hh: number; mm: number } => {
+          const dt = new Date(iso);
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Chicago',
+            hour: '2-digit', minute: '2-digit', hour12: false,
+          }).formatToParts(dt);
+          const hh = parseInt(parts.find(p => p.type==='hour')?.value || '0', 10);
+          const mm = parseInt(parts.find(p => p.type==='minute')?.value || '0', 10);
+          return { hh, mm };
+        };
+
         const counts: Record<string, number> = {};
         (reservations || []).forEach((res) => {
-          // 입력은 "YYYY-MM-DDTHH:mm:ss" (오프셋 없음) → America/Chicago 로컬로 취급
-          const startTimeStr = res.start_time.split('T')[1].slice(0,5); // HH:mm
-          const endTimeStr = res.end_time.split('T')[1].slice(0,5); // HH:mm
-
-          let [sh, sm] = startTimeStr.split(':').map(Number);
-          const [eh, em] = endTimeStr.split(':').map(Number);
+          const { hh: shInit, mm: smInit } = toChicagoTime(res.start_time);
+          const { hh: eh, mm: em } = toChicagoTime(res.end_time);
+          let sh = shInit; let sm = smInit;
 
           while (sh < eh || (sh === eh && sm < em)) {
             const key = `${String(sh).padStart(2,'0')}:${String(sm).padStart(2,'0')}`;
