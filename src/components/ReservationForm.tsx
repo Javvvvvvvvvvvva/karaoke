@@ -19,6 +19,7 @@ const reservationSchema = z.object({
   notes: z.string().optional(),
   termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
   ageConfirmed: z.boolean().refine(val => val === true, 'You must be 21 or older'),
+  selectedRoom: z.enum(['small','large'], { required_error: 'Please select a room type' }),
 });
 
 export type ReservationForm = z.infer<typeof reservationSchema>;
@@ -47,6 +48,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     resolver: zodResolver(reservationSchema),
     defaultValues: {
       duration: '',
+      // selectedRoom은 사용자가 선택하면 setValue로 주입
     },
   });
 
@@ -274,6 +276,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
   const handleRoomSelection = (roomType: 'small' | 'large') => {
     setSelectedRoom(roomType);
+    setValue('selectedRoom', roomType as any);
     // 방 타입 변경 시 busyTimes 초기화 (useEffect에서 자동으로 다시 가져옴)
     setBusyTimes([]);
     // 시간 선택도 초기화
