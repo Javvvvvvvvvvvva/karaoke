@@ -19,7 +19,7 @@ const reservationSchema = z.object({
   notes: z.string().optional(),
   termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
   ageConfirmed: z.boolean().refine(val => val === true, 'You must be 21 or older'),
-  selectedRoom: z.enum(['small','large'], { required_error: 'Please select a room type' }),
+  selectedRoom: z.enum(['small','large']),
 });
 
 export type ReservationForm = z.infer<typeof reservationSchema>;
