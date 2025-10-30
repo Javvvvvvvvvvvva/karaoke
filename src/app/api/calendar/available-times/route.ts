@@ -32,7 +32,10 @@ export async function GET(request: NextRequest) {
     // DB 예약(대기+승인)도 함께 집계하여 차단
     // ===============================
     let dbBusySlots: Array<{ startTime: string; endTime: string }> = [];
-    let mergedBusySlots: Array<{ startTime: string; endTime: string }> = busySlots || [];
+    const calendarBusySlots: Array<{ startTime: string; endTime: string }> = (busySlots || [])
+      .filter((slot: any): slot is { startTime: string; endTime: string } => !!slot && typeof slot === 'object' && 'startTime' in slot && 'endTime' in slot)
+      .map((s: any) => ({ startTime: s.startTime, endTime: s.endTime }));
+    let mergedBusySlots: Array<{ startTime: string; endTime: string }> = calendarBusySlots;
 
     if (roomType) {
       const maxCapacity = roomType === 'small' ? 3 : 1;
@@ -149,7 +152,7 @@ export async function GET(request: NextRequest) {
         roomTypeProcessed: roomType || undefined,
         busySlotsCount: mergedBusySlots.length,
         dbBusySlotsCount: dbBusySlots.length,
-        calendarBusySlotsCount: busySlots?.length || 0,
+        calendarBusySlotsCount: calendarBusySlots.length,
       },
     });
   } catch (error: any) {
