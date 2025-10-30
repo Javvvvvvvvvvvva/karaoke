@@ -103,19 +103,30 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       }
 
       setLoadingBusyTimes(true);
+      console.log(`🔍 Fetching busy times for date: ${selectedDate}`);
       try {
         const response = await fetch(`/api/calendar/available-times?date=${selectedDate}`);
-        const data = await response.json();
+        console.log(`📡 API Response status: ${response.status}`);
         
-        if (data.busySlots) {
-          console.log('📅 Received busy slots:', data.busySlots);
+        if (!response.ok) {
+          const errorData = await response.json();
+          console.error('❌ API Error:', errorData);
+          setBusyTimes([]);
+          return;
+        }
+        
+        const data = await response.json();
+        console.log('📦 API Response data:', data);
+        
+        if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {
+          console.log(`📅 Received ${data.busySlots.length} busy slots:`, data.busySlots);
           setBusyTimes(data.busySlots);
         } else {
-          console.log('📅 No busy slots');
+          console.log('📅 No busy slots found (empty array or no data)');
           setBusyTimes([]);
         }
       } catch (error) {
-        console.error('Error fetching busy times:', error);
+        console.error('❌ Error fetching busy times:', error);
         setBusyTimes([]);
       } finally {
         setLoadingBusyTimes(false);
