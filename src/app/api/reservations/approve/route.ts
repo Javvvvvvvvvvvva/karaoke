@@ -5,7 +5,7 @@ import { createCalendarEvent } from '@/lib/googleCalendar';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { reservationId } = body;
+    const { reservationId, roomId } = body;
 
     if (!reservationId) {
       return NextResponse.json(
@@ -38,11 +38,60 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // roomId가 제공된 경우 해당 방 사용, 없으면 예약된 방 타입에 맞는 사용 가능한 방 찾기
+    let assignedRoom = null;
+    let roomName = 'Unknown';
+
+    if (roomId) {
+      // 지정된 방 조회
+      const { data: room, error: roomError } = await supabaseAdmin
+        .from('rooms')
+        .select('*')
+        .eq('id', roomId)
+        .single();
+
+      if (roomError || !room) {
+        return NextResponse.json(
+          { error: 'Specified room not found' },
+          { status: 404 }
+        );
+      }
+
+      // 방 타입이 예약과 일치하는지 확인
+      const reservationRoomType = (reservation.rooms as any)?.type;
+      if (room.type !== reservationRoomType) {
+        return NextResponse.json(
+          { error: `Room type mismatch. Reservation is for ${reservationRoomType} room, but selected room is ${room.type}` },
+          { status: 400 }
+        );
+      }
+
+      assignedRoom = room;
+      roomName = room.name;
+      
+      // 예약의 room_id 업데이트
+      const { error: updateRoomError } = await supabaseAdmin
+        .from('reservations')
+        .update({ room_id: roomId })
+        .eq('id', reservationId);
+
+      if (updateRoomError) {
+        return NextResponse.json(
+          { error: 'Failed to update reservation room' },
+          { status: 500 }
+        );
+      }
+    } else {
+      // roomId가 제공되지 않은 경우, 예약된 방 정보 사용
+      assignedRoom = reservation.rooms as any;
+      roomName = (reservation.rooms as any)?.name || 'Unknown';
+    }
+
     // 구글 캘린더에 이벤트 생성
     try {
       const eventSummary = `Karaoke Reservation - ${reservation.name}`;
       const eventDescription = `
-Room: ${(reservation.rooms as any)?.name || 'Unknown'}
+Room: ${roomName}
 Guests: ${reservation.guests}
 Phone: ${reservation.phone}
 ${reservation.email ? `Email: ${reservation.email}` : ''}
@@ -70,14 +119,27 @@ ${reservation.notes ? `Notes: ${reservation.notes}` : ''}
         throw updateError;
       }
 
+      // 업데이트된 예약 정보 다시 조회 (room_id 변경 반영)
+      const { data: updatedReservation } = await supabaseAdmin
+        .from('reservations')
+        .select('*, rooms(*)')
+        .eq('id', reservationId)
+        .single();
+
       return NextResponse.json({
         success: true,
-        reservation: {
+        reservation: updatedReservation || {
           ...reservation,
           status: 'approved',
           calendar_event_id: calendarEvent.id,
+          room_id: assignedRoom?.id || reservation.room_id,
         },
         calendarEvent,
+        assignedRoom: assignedRoom ? {
+          id: assignedRoom.id,
+          name: assignedRoom.name,
+          type: assignedRoom.type,
+        } : null,
       });
     } catch (calendarError: any) {
       console.error('Error creating calendar event:', calendarError);
