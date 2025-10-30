@@ -69,17 +69,18 @@ export async function GET(request: NextRequest) {
       const busyTimes = await getBusyTimes(dateStr, reservationRoomType);
       // busyTimes는 시간대별로 그룹화되어 있으므로, 각 슬롯의 특정 방 정보는 알 수 없음
       // 대신 해당 시간대에 예약이 있는지만 확인
-      busySlots = busyTimes.map(slot => {
-        // slot이 { startTime, endTime } 형식인지 확인
-        if ('startTime' in slot && 'endTime' in slot) {
-          return {
-            startTime: slot.startTime,
-            endTime: slot.endTime,
-            roomType: reservationRoomType,
-          };
-        }
-        return null;
-      }).filter((slot): slot is { startTime: string; endTime: string; roomType: string } => slot !== null);
+      busySlots = busyTimes
+        .filter((slot): slot is { startTime: string; endTime: string } => 
+          slot !== null && 
+          typeof slot === 'object' && 
+          'startTime' in slot && 
+          'endTime' in slot
+        )
+        .map(slot => ({
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          roomType: reservationRoomType,
+        }));
     } catch (error) {
       console.warn('Could not fetch busy times from Google Calendar:', error);
       // 구글 캘린더 조회 실패해도 계속 진행
