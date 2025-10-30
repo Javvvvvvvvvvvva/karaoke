@@ -117,6 +117,8 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         
         const data = await response.json();
         console.log('📦 API Response data:', data);
+        console.log('📦 API debug info:', data.debug);
+        console.log(`📦 RoomType received by API: "${data.roomType}"`);
         console.log('📦 busySlots details:', JSON.stringify(data.busySlots, null, 2));
         
         if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {

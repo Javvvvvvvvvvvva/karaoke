@@ -30,7 +30,13 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       date,
+      roomType: roomType || null, // 디버깅용: roomType이 제대로 전달되었는지 확인
       busySlots: busySlots || [],
+      debug: {
+        roomTypeReceived: roomType,
+        roomTypeProcessed: roomType || undefined,
+        busySlotsCount: busySlots?.length || 0,
+      },
     });
   } catch (error: any) {
     console.error('❌ API Error fetching available times:', error);
