@@ -122,7 +122,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {
           console.log(`📅 Received ${data.busySlots.length} busy slots:`, data.busySlots);
           console.log(`⚠️ WARNING: busySlots should be empty if only 1-2 small room reservation(s) exist (3 max)`);
-          data.busySlots.forEach((slot, idx) => {
+          data.busySlots.forEach((slot: { startTime: string; endTime: string }, idx: number) => {
             console.log(`  Busy slot ${idx + 1}: ${slot.startTime} - ${slot.endTime}`);
           });
           setBusyTimes(data.busySlots);
