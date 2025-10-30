@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const reservationRoomType = (reservation.rooms as any)?.type;
+    const reservationRoomType = (reservation.requested_room_type as 'small'|'large') || (reservation.rooms as any)?.type;
     if (!reservationRoomType) {
       return NextResponse.json(
         { error: 'Reservation room type not found' },
@@ -86,18 +86,54 @@ export async function GET(request: NextRequest) {
       // 구글 캘린더 조회 실패해도 계속 진행
     }
 
-    // 각 방의 사용 가능 여부 확인
-    // (현재는 간단하게 모든 방을 사용 가능으로 표시)
-    // 향후 개선: 구글 캘린더 이벤트에서 특정 방 이름으로 예약이 있는지 확인
-    const availableRooms = allRooms.map((room) => {
-      return {
-        id: room.id,
-        name: room.name,
-        type: room.type,
-        capacity: room.capacity,
-        // 추후 개선: 특정 방의 예약 여부 확인
-        available: true,
+    // DB의 다른 겹치는 예약을 조회(현재 예약 제외)
+    const supabaseOverlaps = await supabaseAdmin
+      .from('reservations')
+      .select('id, room_id, status, start_time, end_time, requested_room_type')
+      .neq('id', reservation.id)
+      .in('status', ['pending', 'approved'])
+      .or([
+        `requested_room_type.eq.${reservationRoomType}`,
+        `room_id.in.(${(allRooms || []).map(r => r.id).join(',')})`,
+      ].join(','));
+
+    const others = supabaseOverlaps.data || [];
+
+    // 30분 슬롯 기준 겹침 여부 함수 (America/Chicago 기준 시각 비교)
+    const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) => {
+      const toParts = (iso: string) => {
+        const dt = new Date(iso);
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false,
+        }).formatToParts(dt);
+        const hh = parseInt(parts.find(p => p.type==='hour')?.value || '0', 10);
+        const mm = parseInt(parts.find(p => p.type==='minute')?.value || '0', 10);
+        return hh*60 + mm;
       };
+      const sA = toParts(aStart); const eA = toParts(aEnd);
+      const sB = toParts(bStart); const eB = toParts(bEnd);
+      return sA < eB && sB < eA; // [s,e) 겹침
+    };
+
+    // 같은 타입의 승인된 예약 중, 특정 방에 배정된 건은 그 방을 사용 불가 처리
+    const approvedAssigned = new Set<string>();
+    others.forEach((r: any) => {
+      if (r.status === 'approved' && r.room_id) {
+        if (overlaps(reservation.start_time, reservation.end_time, r.start_time, r.end_time)) {
+          approvedAssigned.add(r.room_id);
+        }
+      }
+    });
+
+    // 타입 총량 기준: (다른 예약) 동시간대 개수 >= 용량이면 전체 사용 불가
+    const capacity = reservationRoomType === 'small' ? 3 : 1;
+    const concurrentCount = others.filter((r: any) => overlaps(reservation.start_time, reservation.end_time, r.start_time, r.end_time)).length;
+    const allBlockedByCapacity = concurrentCount >= capacity;
+
+    const availableRooms = (allRooms || []).map((room) => {
+      const blockedByAssignment = approvedAssigned.has(room.id);
+      const available = !blockedByAssignment && !allBlockedByCapacity;
+      return { id: room.id, name: room.name, type: room.type, capacity: room.capacity, available };
     });
 
     return NextResponse.json({
