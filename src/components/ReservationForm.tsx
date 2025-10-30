@@ -117,12 +117,17 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         
         const data = await response.json();
         console.log('📦 API Response data:', data);
+        console.log('📦 busySlots details:', JSON.stringify(data.busySlots, null, 2));
         
         if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {
           console.log(`📅 Received ${data.busySlots.length} busy slots:`, data.busySlots);
+          console.log(`⚠️ WARNING: busySlots should be empty if only 1-2 small room reservation(s) exist (3 max)`);
+          data.busySlots.forEach((slot, idx) => {
+            console.log(`  Busy slot ${idx + 1}: ${slot.startTime} - ${slot.endTime}`);
+          });
           setBusyTimes(data.busySlots);
         } else {
-          console.log('📅 No busy slots found (empty array or no data)');
+          console.log('📅 No busy slots found (empty array or no data) ✅');
           setBusyTimes([]);
         }
       } catch (error) {

@@ -19,9 +19,14 @@ export async function GET(request: NextRequest) {
     }
 
     // 구글 캘린더에서 예약된 시간 조회 (방 타입별)
-    console.log(`📅 API: Calling getBusyTimes for ${date}, roomType: ${roomType}`);
+    console.log(`📅 API: Calling getBusyTimes for ${date}`);
+    console.log(`📅 API: roomType parameter: "${roomType}" (type: ${typeof roomType})`);
+    console.log(`📅 API: roomType after processing: ${roomType || undefined} (${roomType ? 'will filter by room type' : 'will return all events'})`);
     const busySlots = await getBusyTimes(date, roomType || undefined);
     console.log(`📅 API: Got ${busySlots?.length || 0} busy slots`);
+    if (busySlots && busySlots.length > 0) {
+      console.log(`📅 API: Busy slots:`, JSON.stringify(busySlots, null, 2));
+    }
 
     return NextResponse.json({
       date,

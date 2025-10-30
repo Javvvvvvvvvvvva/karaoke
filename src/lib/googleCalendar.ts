@@ -47,6 +47,15 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
 
     const events = response.data.items || [];
     console.log(`📅 Found ${events.length} events for date ${dateStr}`);
+    console.log(`📅 Requested roomType: ${roomType || 'none (all events)'}`);
+    
+    if (events.length > 0) {
+      console.log('📅 Events details:');
+      events.forEach((event, idx) => {
+        console.log(`  Event ${idx + 1}: "${event.summary}"`);
+        console.log(`    Description: ${event.description || '(none)'}`);
+      });
+    }
     
     // 예약된 시간대 추출 (방 타입별로 그룹화)
     const formatToChicagoTime = (date: Date): string => {
