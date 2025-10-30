@@ -37,6 +37,33 @@ export default function ReservePage() {
         throw new Error(`No available rooms of type '${roomType}'`);
       }
 
+      // Helper: build America/Chicago offset string (-05:00/-06:00) for the given date
+      const getChicagoOffset = (yyyyMmDd: string): string => {
+        // 00:00Z 기준으로 Chicago 시각의 오프셋을 계산해, DST 여부에 따라 -05:00 또는 -06:00을 반환
+        const probeUtc = new Date(`${yyyyMmDd}T00:00:00Z`);
+        const chicagoParts = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/Chicago',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+          year: 'numeric', month: '2-digit', day: '2-digit'
+        }).formatToParts(probeUtc);
+        const toNum = (t: string | undefined) => (t ? parseInt(t, 10) : 0);
+        const y = toNum(chicagoParts.find(p => p.type==='year')?.value);
+        const m = toNum(chicagoParts.find(p => p.type==='month')?.value) - 1;
+        const d = toNum(chicagoParts.find(p => p.type==='day')?.value);
+        const hh = toNum(chicagoParts.find(p => p.type==='hour')?.value);
+        const mm = toNum(chicagoParts.find(p => p.type==='minute')?.value);
+        const ss = toNum(chicagoParts.find(p => p.type==='second')?.value);
+        const chicagoAtProbeInstant = Date.UTC(y, m, d, hh, mm, ss);
+        const offsetMinutes = Math.round((chicagoAtProbeInstant - probeUtc.getTime()) / 60000);
+        const sign = offsetMinutes >= 0 ? '+' : '-';
+        const abs = Math.abs(offsetMinutes);
+        const offH = String(Math.floor(abs / 60)).padStart(2, '0');
+        const offM = String(abs % 60).padStart(2, '0');
+        return `${sign}${offH}:${offM}`;
+      };
+
+      const offset = getChicagoOffset(data.date);
+
       // Create reservation
       const reservationData = {
         room_id: rooms[0].id,
@@ -45,8 +72,8 @@ export default function ReservePage() {
         email: data.email || null,
         dob: data.dob,
         notes: data.notes || null,
-        start_time: `${data.date}T${data.startTime}:00`,
-        end_time: `${data.date}T${data.endTime}:00`,
+        start_time: `${data.date}T${data.startTime}:00${offset}`,
+        end_time: `${data.date}T${data.endTime}:00${offset}`,
         status: 'pending',
         source: 'web',
         guests: data.guests,
