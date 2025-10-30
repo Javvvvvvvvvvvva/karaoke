@@ -94,18 +94,18 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     setCurrentMonth(addMonths(currentMonth, 1));
   };
 
-  // 구글 캘린더에서 예약된 시간 조회
+  // 구글 캘린더에서 예약된 시간 조회 (방 타입별)
   useEffect(() => {
     const fetchBusyTimes = async () => {
-      if (!selectedDate) {
+      if (!selectedDate || !selectedRoom) {
         setBusyTimes([]);
         return;
       }
 
       setLoadingBusyTimes(true);
-      console.log(`🔍 Fetching busy times for date: ${selectedDate}`);
+      console.log(`🔍 Fetching busy times for date: ${selectedDate}, roomType: ${selectedRoom}`);
       try {
-        const response = await fetch(`/api/calendar/available-times?date=${selectedDate}`);
+        const response = await fetch(`/api/calendar/available-times?date=${selectedDate}&roomType=${selectedRoom}`);
         console.log(`📡 API Response status: ${response.status}`);
         
         if (!response.ok) {
@@ -134,7 +134,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     };
 
     fetchBusyTimes();
-  }, [selectedDate]);
+  }, [selectedDate, selectedRoom]);
 
   // 특정 시간이 예약되어 있는지 확인
   const isTimeSlotBusy = (time: string) => {
@@ -265,6 +265,11 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
   const handleRoomSelection = (roomType: 'small' | 'large') => {
     setSelectedRoom(roomType);
+    // 방 타입 변경 시 busyTimes 초기화 (useEffect에서 자동으로 다시 가져옴)
+    setBusyTimes([]);
+    // 시간 선택도 초기화
+    setValue('startTime', '');
+    setValue('endTime', '');
     // Auto-set guests based on room capacity
     if (roomType === 'small') {
       setValue('guests', Math.min(watchedGuests || 4, 4));

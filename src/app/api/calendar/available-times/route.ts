@@ -6,8 +6,9 @@ export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const date = searchParams.get('date');
+    const roomType = searchParams.get('roomType') as 'small' | 'large' | null;
 
-    console.log(`📅 API: Fetching available times for date: ${date}`);
+    console.log(`📅 API: Fetching available times for date: ${date}, roomType: ${roomType}`);
 
     if (!date) {
       console.error('❌ API: Date parameter is missing');
@@ -17,9 +18,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 구글 캘린더에서 예약된 시간 조회
-    console.log(`📅 API: Calling getBusyTimes for ${date}`);
-    const busySlots = await getBusyTimes(date);
+    // 구글 캘린더에서 예약된 시간 조회 (방 타입별)
+    console.log(`📅 API: Calling getBusyTimes for ${date}, roomType: ${roomType}`);
+    const busySlots = await getBusyTimes(date, roomType || undefined);
     console.log(`📅 API: Got ${busySlots?.length || 0} busy slots`);
 
     return NextResponse.json({

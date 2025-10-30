@@ -26,8 +26,8 @@ export function getGoogleCalendarClient() {
   return { calendar, calendarId };
 }
 
-// 특정 날짜의 예약된 시간 조회
-export async function getBusyTimes(date: string) {
+// 특정 날짜의 예약된 시간 조회 (방 타입별)
+export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
   try {
     const { calendar, calendarId } = getGoogleCalendarClient();
     
@@ -48,11 +48,138 @@ export async function getBusyTimes(date: string) {
     const events = response.data.items || [];
     console.log(`📅 Found ${events.length} events for date ${dateStr}`);
     
-    // 예약된 시간대 추출
+    // 예약된 시간대 추출 (방 타입별로 그룹화)
+    const formatToChicagoTime = (date: Date): string => {
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Chicago',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      
+      const parts = formatter.formatToParts(date);
+      const hour = parts.find(p => p.type === 'hour')?.value || '00';
+      const minute = parts.find(p => p.type === 'minute')?.value || '00';
+      
+      return `${hour}:${minute}`;
+    };
+    
+    // 방 타입 추출 함수 (description 또는 summary에서)
+    const extractRoomType = (event: any): 'small' | 'large' | null => {
+      const description = event.description || '';
+      const summary = event.summary || '';
+      const text = `${description} ${summary}`.toLowerCase();
+      
+      // "small" 또는 "large" 키워드 찾기
+      if (text.includes('small room') || text.includes('small')) {
+        return 'small';
+      } else if (text.includes('large room') || text.includes('large')) {
+        return 'large';
+      }
+      
+      return null;
+    };
+    
+    // 시간대별로 방 타입별 예약 개수 집계
+    const timeSlotBookings: Record<string, { small: number; large: number }> = {};
+    
+    events.forEach((event) => {
+      if (!event.start || !event.end) return;
+      
+      // dateTime이 있으면 사용, 없으면 date 사용 (종일 이벤트)
+      const startDateTime = event.start.dateTime || event.start.date;
+      const endDateTime = event.end.dateTime || event.end.date;
+      
+      if (!startDateTime || !endDateTime) return;
+      
+      const start = new Date(startDateTime);
+      const end = new Date(endDateTime);
+      const roomTypeFromEvent = extractRoomType(event);
+      
+      if (!roomTypeFromEvent) {
+        console.log(`  ⚠️ Event "${event.summary}" has no room type info`);
+        return;
+      }
+      
+      const startTime = formatToChicagoTime(start);
+      const endTime = formatToChicagoTime(end);
+      
+      console.log(`  📌 Event: ${event.summary || 'No title'} (${roomTypeFromEvent} room)`);
+      console.log(`     Time: ${startTime} to ${endTime}`);
+      
+      // 시간 슬롯별로 예약 개수 집계
+      const [startHour, startMin] = startTime.split(':').map(Number);
+      const [endHour, endMin] = endTime.split(':').map(Number);
+      
+      let currentHour = startHour;
+      let currentMin = startMin;
+      
+      while (currentHour < endHour || (currentHour === endHour && currentMin < endMin)) {
+        const timeKey = `${String(currentHour).padStart(2, '0')}:${String(currentMin).padStart(2, '0')}`;
+        
+        if (!timeSlotBookings[timeKey]) {
+          timeSlotBookings[timeKey] = { small: 0, large: 0 };
+        }
+        
+        timeSlotBookings[timeKey][roomTypeFromEvent]++;
+        
+        // 30분 단위로 증가
+        currentMin += 30;
+        if (currentMin >= 60) {
+          currentMin = 0;
+          currentHour++;
+        }
+      }
+    });
+    
+    // roomType이 지정된 경우, 해당 방 타입이 가득 찬 시간대만 반환
+    if (roomType) {
+      const maxCapacity = roomType === 'small' ? 3 : 1;
+      const busySlots: Array<{ startTime: string; endTime: string }> = [];
+      
+      // 연속된 시간대 그룹화
+      const timeSlots = Object.keys(timeSlotBookings).sort();
+      let currentRangeStart: string | null = null;
+      let currentRangeEnd: string | null = null;
+      
+      for (let i = 0; i < timeSlots.length; i++) {
+        const timeSlot = timeSlots[i];
+        const bookings = timeSlotBookings[timeSlot];
+        const count = bookings[roomType] || 0;
+        
+        if (count >= maxCapacity) {
+          if (!currentRangeStart) {
+            currentRangeStart = timeSlot;
+          }
+          currentRangeEnd = timeSlot;
+        } else {
+          if (currentRangeStart && currentRangeEnd) {
+            busySlots.push({
+              startTime: currentRangeStart,
+              endTime: currentRangeEnd,
+            });
+          }
+          currentRangeStart = null;
+          currentRangeEnd = null;
+        }
+      }
+      
+      // 마지막 범위 추가
+      if (currentRangeStart && currentRangeEnd) {
+        busySlots.push({
+          startTime: currentRangeStart,
+          endTime: currentRangeEnd,
+        });
+      }
+      
+      console.log(`📊 Room type ${roomType}: ${busySlots.length} busy time ranges`);
+      return busySlots;
+    }
+    
+    // roomType이 지정되지 않은 경우, 모든 예약 반환 (기존 동작 유지)
     const busySlots = events.map((event) => {
       if (!event.start || !event.end) return null;
       
-      // dateTime이 있으면 사용, 없으면 date 사용 (종일 이벤트)
       const startDateTime = event.start.dateTime || event.start.date;
       const endDateTime = event.end.dateTime || event.end.date;
       
@@ -60,30 +187,8 @@ export async function getBusyTimes(date: string) {
       
       const start = new Date(startDateTime);
       const end = new Date(endDateTime);
-      
-      // America/Chicago 시간대로 변환하여 HH:mm 형식으로 추출
-      // 구글 캘린더 이벤트는 America/Chicago 시간대로 저장되므로 같은 시간대로 변환해야 함
-      const formatToChicagoTime = (date: Date): string => {
-        const formatter = new Intl.DateTimeFormat('en-US', {
-          timeZone: 'America/Chicago',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        });
-        
-        const parts = formatter.formatToParts(date);
-        const hour = parts.find(p => p.type === 'hour')?.value || '00';
-        const minute = parts.find(p => p.type === 'minute')?.value || '00';
-        
-        return `${hour}:${minute}`;
-      };
-      
       const startTime = formatToChicagoTime(start);
       const endTime = formatToChicagoTime(end);
-      
-      console.log(`  📌 Event: ${event.summary || 'No title'}`);
-      console.log(`     Original: ${startDateTime} to ${endDateTime}`);
-      console.log(`     Chicago time: ${startTime} to ${endTime}`);
       
       return {
         start: start.toISOString(),
