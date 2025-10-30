@@ -20,8 +20,8 @@ export default function ReservePage() {
         throw new Error('Database connection not available. Please try again later.');
       }
 
-      // Determine room type based on guest count
-      const roomType = data.guests <= 8 ? 'small' : 'large';
+      // Determine room type from explicit user selection
+      const roomType = (data as any)?.selectedRoom === 'large' ? 'large' : 'small';
       
       // Get available room of the selected type
       const { data: rooms, error: roomsError } = await supabase
