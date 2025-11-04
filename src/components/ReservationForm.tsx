@@ -575,12 +575,14 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                         );
                       }
                       
-                      // 다른 요일은 1시간, 1.5시간, 2시간 모두 가능
+                      // 다른 요일은 최대 3시간까지 가능
                       return (
                         <>
                           <option value="1">1 hour</option>
                           <option value="1.5">1.5 hours</option>
                           <option value="2">2 hours</option>
+                          <option value="2.5">2.5 hours</option>
+                          <option value="3">3 hours</option>
                         </>
                       );
                     })()}
