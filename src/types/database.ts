@@ -18,9 +18,11 @@ export interface Reservation {
   end_time: string
   status: 'pending' | 'approved' | 'cancelled'
   source: 'web' | 'phone'
+  guests: number
+  requested_room_type?: 'small' | 'large'
+  calendar_event_id?: string
   created_at: string
   updated_at: string
-  requested_room_type?: 'small' | 'large'
   room?: Room
 }
 

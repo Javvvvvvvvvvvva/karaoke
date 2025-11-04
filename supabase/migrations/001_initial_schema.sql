@@ -13,7 +13,7 @@ CREATE TABLE rooms (
 -- Create reservations table
 CREATE TABLE reservations (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  room_id UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  room_id UUID REFERENCES rooms(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   phone TEXT NOT NULL,
   email TEXT,
@@ -21,8 +21,11 @@ CREATE TABLE reservations (
   notes TEXT,
   start_time TIMESTAMP WITH TIME ZONE NOT NULL,
   end_time TIMESTAMP WITH TIME ZONE NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'cancelled')),
   source TEXT NOT NULL DEFAULT 'web' CHECK (source IN ('web', 'phone')),
+  guests INTEGER NOT NULL,
+  requested_room_type TEXT CHECK (requested_room_type IN ('small', 'large')),
+  calendar_event_id TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -66,8 +69,8 @@ ALTER TABLE admins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
 -- Public access policies for reservations (read-only for public)
-CREATE POLICY "Public can view confirmed reservations" ON reservations
-  FOR SELECT USING (status = 'confirmed');
+CREATE POLICY "Public can view approved reservations" ON reservations
+  FOR SELECT USING (status = 'approved');
 
 -- Admin policies (will be set up after auth is configured)
 CREATE POLICY "Admins can manage reservations" ON reservations
@@ -85,12 +88,12 @@ CREATE POLICY "Admins can manage admins" ON admins
 CREATE POLICY "Admins can view audit logs" ON audit_logs
   FOR SELECT USING (auth.role() = 'authenticated');
 
--- Insert default rooms
+-- Insert default rooms (3 small, 1 large)
 INSERT INTO rooms (name, type, capacity) VALUES
-  ('Small Room 1', 'small', 4),
-  ('Small Room 2', 'small', 4),
-  ('Small Room 3', 'small', 4),
-  ('Large Room 1', 'large', 8);
+  ('Small Room 1', 'small', 8),
+  ('Small Room 2', 'small', 8),
+  ('Small Room 3', 'small', 8),
+  ('Large Room 1', 'large', 15);
 
 -- Insert default settings
 INSERT INTO settings (
@@ -133,26 +136,56 @@ CREATE TRIGGER update_reservations_updated_at BEFORE UPDATE ON reservations
 CREATE TRIGGER update_settings_updated_at BEFORE UPDATE ON settings
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- Create function to check for overlapping reservations
+-- Create function to check room availability by type
+-- This counts pending + approved reservations for the same room type
+-- If count reaches the total number of rooms of that type, no more reservations allowed
 CREATE OR REPLACE FUNCTION check_reservation_overlap()
 RETURNS TRIGGER AS $$
+DECLARE
+  room_type TEXT;
+  total_rooms_of_type INTEGER;
+  reserved_count INTEGER;
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM reservations 
-    WHERE room_id = NEW.room_id 
-    AND status IN ('pending', 'confirmed')
-    AND id != COALESCE(NEW.id, '00000000-0000-0000-0000-000000000000'::uuid)
-    AND (
-      (NEW.start_time < end_time AND NEW.end_time > start_time)
-    )
-  ) THEN
-    RAISE EXCEPTION 'Reservation overlaps with existing booking';
+  -- Get the room type for the reservation
+  -- Use requested_room_type if room_id is NULL (pending reservations)
+  IF NEW.room_id IS NULL THEN
+    room_type := NEW.requested_room_type;
+  ELSE
+    SELECT type INTO room_type FROM rooms WHERE id = NEW.room_id;
   END IF;
+  
+  -- Skip check if room type is not set
+  IF room_type IS NULL THEN
+    RETURN NEW;
+  END IF;
+  
+  -- Count total rooms of this type
+  SELECT COUNT(*) INTO total_rooms_of_type 
+  FROM rooms 
+  WHERE type = room_type;
+  
+  -- Count how many reservations (pending + approved) exist for this room type in the same time slot
+  -- Check both room_id (for approved reservations) and requested_room_type (for pending reservations)
+  SELECT COUNT(*) INTO reserved_count
+  FROM reservations r
+  LEFT JOIN rooms rm ON r.room_id = rm.id
+  WHERE (rm.type = room_type OR r.requested_room_type = room_type)
+  AND r.status IN ('pending', 'approved')
+  AND r.id != COALESCE(NEW.id, '00000000-0000-0000-0000-000000000000'::uuid)
+  AND (
+    (NEW.start_time < r.end_time AND NEW.end_time > r.start_time)
+  );
+  
+  -- If all rooms of this type are taken (including pending), raise error
+  IF reserved_count >= total_rooms_of_type THEN
+    RAISE EXCEPTION 'All % rooms are fully booked for this time slot (including pending reservations)', room_type;
+  END IF;
+  
   RETURN NEW;
 END;
 $$ language 'plpgsql';
 
--- Create trigger to prevent overlapping reservations
+-- Create trigger to prevent overbooking
 CREATE TRIGGER check_reservation_overlap_trigger
   BEFORE INSERT OR UPDATE ON reservations
   FOR EACH ROW EXECUTE FUNCTION check_reservation_overlap();

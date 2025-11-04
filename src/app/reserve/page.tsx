@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ReservationForm from '@/components/ReservationForm';
-import { supabase } from '@/lib/supabase';
 import { ReservationForm as ReservationFormType } from '@/components/ReservationForm';
 
 export default function ReservePage() {
@@ -16,10 +15,6 @@ export default function ReservePage() {
     setIsSubmitting(true);
     
     try {
-      if (!supabase) {
-        throw new Error('Database connection not available. Please try again later.');
-      }
-
       // Determine room type from explicit user selection
       const roomType = (data as any)?.selectedRoom === 'large' ? 'large' : 'small';
 
@@ -50,9 +45,8 @@ export default function ReservePage() {
 
       const offset = getChicagoOffset(data.date);
 
-      // Create reservation
+      // Create reservation via API (with validation)
       const reservationData = {
-        room_id: null,
         name: data.name,
         phone: data.phone,
         email: data.email || null,
@@ -60,18 +54,22 @@ export default function ReservePage() {
         notes: data.notes || null,
         start_time: `${data.date}T${data.startTime}:00${offset}`,
         end_time: `${data.date}T${data.endTime}:00${offset}`,
-        status: 'pending',
-        source: 'web',
         guests: data.guests,
         requested_room_type: roomType,
       };
 
-      const { error } = await supabase
-        .from('reservations')
-        .insert(reservationData);
+      const response = await fetch('/api/reservations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(reservationData),
+      });
 
-      if (error) {
-        throw error;
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to create reservation');
       }
 
       setIsSuccess(true);
