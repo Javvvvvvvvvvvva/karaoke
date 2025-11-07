@@ -164,20 +164,14 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
         
         console.log(`  ⏰ Time slot ${timeSlot}: ${count} ${roomType} room(s) booked (max: ${maxCapacity})`);
         
-        // 예약이 있으면 busy로 표시 (capacity는 API에서 체크)
+        // 가득 찬 경우만 busy로 표시 (예: 스몰방 3개, 라지방 1개)
         if (count >= maxCapacity) {
           if (!currentRangeStart) {
             currentRangeStart = timeSlot;
           }
           currentRangeEnd = timeSlot;
-        } else if (count > 0) {
-          // capacity는 안 찼지만 예약은 있는 경우도 기록
-          if (!currentRangeStart) {
-            currentRangeStart = timeSlot;
-          }
-          currentRangeEnd = timeSlot;
         } else {
-          // 예약이 없는 경우 범위 종료
+          // 가득 차지 않은 경우 범위 종료
           if (currentRangeStart && currentRangeEnd) {
             busySlots.push({
               startTime: currentRangeStart,
