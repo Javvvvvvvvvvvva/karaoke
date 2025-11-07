@@ -171,33 +171,47 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
           }
           currentRangeEnd = timeSlot;
         } else {
-          // 가득 차지 않은 경우 범위 종료
+          // 가득 차지 않은 경우 범위 종료 (endTime은 슬롯의 끝 시간 = 슬롯 + 30분)
           if (currentRangeStart && currentRangeEnd) {
+            const [h, m] = currentRangeEnd.split(':').map(Number);
+            let eh = h;
+            let em = m + 30;
+            if (em >= 60) { em = 0; eh += 1; }
+            const actualEndTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+            
             busySlots.push({
               startTime: currentRangeStart,
-              endTime: currentRangeEnd,
+              endTime: actualEndTime,
             });
-            console.log(`    ✅ Added busy range: ${currentRangeStart} - ${currentRangeEnd}`);
+            console.log(`    ✅ Added busy range: ${currentRangeStart} - ${actualEndTime}`);
           }
           currentRangeStart = null;
           currentRangeEnd = null;
         }
       }
       
-      // 마지막 범위 추가
+      // 마지막 범위 추가 (endTime은 슬롯의 끝 시간 = 슬롯 + 30분)
       if (currentRangeStart && currentRangeEnd) {
+        // currentRangeEnd는 마지막 busy 슬롯 (예: 13:30)
+        // 실제 종료 시간은 13:30 + 30분 = 14:00
+        const [h, m] = currentRangeEnd.split(':').map(Number);
+        let eh = h;
+        let em = m + 30;
+        if (em >= 60) { em = 0; eh += 1; }
+        const actualEndTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+        
         busySlots.push({
           startTime: currentRangeStart,
-          endTime: currentRangeEnd,
+          endTime: actualEndTime,
         });
-        console.log(`    ✅ Added final busy range: ${currentRangeStart} - ${currentRangeEnd}`);
+        console.log(`    ✅ Added final busy range: ${currentRangeStart} - ${actualEndTime}`);
       }
       
       console.log(`📊 Room type ${roomType}: ${busySlots.length} busy time ranges (when all rooms are full)`);
       return busySlots;
     }
     
-    // roomType이 지정되지 않은 경우, 모든 예약 반환 (기존 동작 유지)
+    // roomType이 지정되지 않은 경우, 모든 예약 반환 (room type 정보 포함)
     const busySlots = events.map((event) => {
       if (!event.start || !event.end) return null;
       
@@ -210,19 +224,24 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       const end = new Date(endDateTime);
       const startTime = formatToChicagoTime(start);
       const endTime = formatToChicagoTime(end);
+      const roomTypeFromEvent = extractRoomType(event);
       
       return {
         start: start.toISOString(),
         end: end.toISOString(),
         startTime,
         endTime,
+        roomType: roomTypeFromEvent, // room type 정보 추가
+        summary: event.summary,
+        description: event.description,
       };
     }).filter(Boolean);
 
     return busySlots;
   } catch (error) {
     console.error('Error fetching busy times from Google Calendar:', error);
-    throw error;
+    // 에러가 나도 빈 배열 반환 (시스템이 계속 작동하도록)
+    return [];
   }
 }
 

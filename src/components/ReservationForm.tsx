@@ -147,25 +147,28 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     fetchBusyTimes();
   }, [selectedDate, selectedRoom]);
 
-  // 특정 시간이 예약되어 있는지 확인
+  // 특정 시간이 예약되어 있는지 확인 (최소 1시간 예약 가능한지 체크)
   const isTimeSlotBusy = (time: string) => {
     if (busyTimes.length === 0) return false;
     
     const [hour, minute] = time.split(':').map(Number);
-    const timeMinutes = hour * 60 + minute;
+    const startTimeMinutes = hour * 60 + minute;
+    // 최소 예약 시간: 1시간 (60분)
+    const minDurationMinutes = 60;
+    const endTimeMinutes = startTimeMinutes + minDurationMinutes;
 
+    // 시작 시간부터 최소 1시간 동안 busy 구간이 있는지 체크
     const isBusy = busyTimes.some((busy) => {
       const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
       const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
       const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
       const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
 
-      // 시간이 예약된 시간대 안에 있으면 예약 불가
-      // 시작 시간과 종료 시간 사이에 있으면 비활성화
-      const overlaps = timeMinutes >= busyStartMinutes && timeMinutes < busyEndMinutes;
+      // 예약 시간(시작~시작+1시간)과 busy 구간이 겹치는지 확인
+      const overlaps = startTimeMinutes < busyEndMinutes && endTimeMinutes > busyStartMinutes;
       
       if (overlaps) {
-        console.log(`⏰ Time ${time} is busy (${busy.startTime} - ${busy.endTime})`);
+        console.log(`⏰ Time ${time} is busy (needs 1hr minimum, conflicts with ${busy.startTime} - ${busy.endTime})`);
       }
       
       return overlaps;

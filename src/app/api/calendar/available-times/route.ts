@@ -22,20 +22,15 @@ export async function GET(request: NextRequest) {
     console.log(`📅 API: Calling getBusyTimes for ${date}`);
     console.log(`📅 API: roomType parameter: "${roomType}" (type: ${typeof roomType})`);
     console.log(`📅 API: roomType after processing: ${roomType || undefined} (${roomType ? 'will filter by room type' : 'will return all events'})`);
-    const busySlots = await getBusyTimes(date, roomType || undefined);
-    console.log(`📅 API: Got ${busySlots?.length || 0} busy slots`);
-    if (busySlots && busySlots.length > 0) {
-      console.log(`📅 API: Busy slots:`, JSON.stringify(busySlots, null, 2));
-    }
+    // 구글 캘린더에서 원시 이벤트 데이터 가져오기 (capacity 체크하지 않음)
+    // roomType을 전달하지 않아서 모든 이벤트를 가져옴
+    const busySlots = await getBusyTimes(date, undefined);
+    console.log(`📅 API: Got ${busySlots?.length || 0} calendar events`);
 
     // ===============================
-    // DB 예약(대기+승인)도 함께 집계하여 차단
+    // DB 예약(대기+승인)과 구글 캘린더를 함께 집계
     // ===============================
-    let dbBusySlots: Array<{ startTime: string; endTime: string }> = [];
-    const calendarBusySlots: Array<{ startTime: string; endTime: string }> = (busySlots || [])
-      .filter((slot: any): slot is { startTime: string; endTime: string } => !!slot && typeof slot === 'object' && 'startTime' in slot && 'endTime' in slot)
-      .map((s: any) => ({ startTime: s.startTime, endTime: s.endTime }));
-    let mergedBusySlots: Array<{ startTime: string; endTime: string }> = calendarBusySlots;
+    let mergedBusySlots: Array<{ startTime: string; endTime: string }> = [];
 
     if (roomType) {
       const maxCapacity = roomType === 'small' ? 3 : 1;
@@ -51,22 +46,31 @@ export async function GET(request: NextRequest) {
 
       if (roomIds.length > 0) {
         // 해당 날짜의 pending/approved 예약 조회 (타입 기준: requested_room_type 또는 배정된 room_id의 타입)
-        const dayStart = `${date}T00:00:00`;
-        const dayEnd = `${date}T23:59:59`;
-        const { data: reservations } = await supabase
+        // 넓은 범위로 검색한 후 JavaScript에서 필터링
+        const dayStart = `${date}T00:00:00-06:00`;
+        const nextDayEnd = new Date(new Date(date).getTime() + 48 * 60 * 60 * 1000).toISOString();
+        
+        const { data: allReservations, error: resError } = await supabase
           .from('reservations')
-          .select('start_time, end_time, room_id, status, requested_room_type')
+          .select('start_time, end_time, room_id, status, requested_room_type, rooms(type)')
           .in('status', ['pending', 'approved'])
-          .or(
-            [
-              `requested_room_type.eq.${roomType}`,
-              `room_id.in.(${roomIds.join(',')})`,
-            ].join(',')
-          )
           .gte('start_time', dayStart)
-          .lte('end_time', dayEnd);
+          .lt('start_time', nextDayEnd);
+        
+        if (resError) {
+          console.error('Error fetching reservations:', resError);
+        }
+        
+        // JavaScript에서 필터링: requested_room_type이 일치하거나, 배정된 room의 type이 일치
+        const reservations = (allReservations || []).filter((r: any) => {
+          const reqType = r.requested_room_type;
+          const assignedType = r.rooms?.type;
+          return reqType === roomType || assignedType === roomType;
+        });
+        
+        console.log(`📊 Found ${reservations.length} DB reservations for ${roomType} room on ${date}`);
 
-        // 30분 단위로 집계 (America/Chicago 기준)
+        // 30분 단위로 집계 (America/Chicago 기준) - DB + 캘린더 합산
         const toChicagoTime = (iso: string): { hh: number; mm: number } => {
           const dt = new Date(iso);
           const parts = new Intl.DateTimeFormat('en-US', {
@@ -79,6 +83,8 @@ export async function GET(request: NextRequest) {
         };
 
         const counts: Record<string, number> = {};
+        
+        // DB 예약 집계
         (reservations || []).forEach((res) => {
           const { hh: shInit, mm: smInit } = toChicagoTime(res.start_time);
           const { hh: eh, mm: em } = toChicagoTime(res.end_time);
@@ -91,69 +97,64 @@ export async function GET(request: NextRequest) {
             if (sm >= 60) { sm = 0; sh += 1; }
           }
         });
+        
+        // 구글 캘린더 이벤트도 집계 (roomType과 일치하는 것만)
+        const calendarEvents = (busySlots || []).filter((event: any) => {
+          return event.roomType === roomType;
+        });
+        
+        console.log(`📊 Found ${calendarEvents.length} calendar events for ${roomType} room`);
+        
+        calendarEvents.forEach((event: any) => {
+          if (!event.startTime || !event.endTime) return;
+          const [sh, sm] = event.startTime.split(':').map(Number);
+          const [eh, em] = event.endTime.split(':').map(Number);
+          let h = sh; let m = sm;
+          
+          while (h < eh || (h === eh && m < em)) {
+            const key = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+            counts[key] = (counts[key] || 0) + 1;
+            m += 30;
+            if (m >= 60) { m = 0; h += 1; }
+          }
+        });
+
+        console.log(`📊 Combined counts for ${roomType} room:`, counts);
 
         // counts가 용량을 초과/충족하는 구간을 busy로 변환
         const timeKeys = Object.keys(counts).sort();
         let rangeStart: string | null = null;
         let rangeEnd: string | null = null;
+        
         timeKeys.forEach((t) => {
           const c = counts[t] || 0;
+          console.log(`  📊 Slot ${t}: ${c}/${maxCapacity}`);
           if (c >= maxCapacity) {
             if (!rangeStart) rangeStart = t;
             rangeEnd = t;
           } else {
             if (rangeStart && rangeEnd) {
-              dbBusySlots.push({ startTime: rangeStart, endTime: rangeEnd });
+              // endTime은 마지막 슬롯 + 30분
+              const [h, m] = rangeEnd.split(':').map(Number);
+              let eh = h; let em = m + 30;
+              if (em >= 60) { em = 0; eh += 1; }
+              const endTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+              mergedBusySlots.push({ startTime: rangeStart, endTime });
+              console.log(`    ✅ Added busy range: ${rangeStart} - ${endTime}`);
             }
             rangeStart = null; rangeEnd = null;
           }
         });
+        
         if (rangeStart && rangeEnd) {
-          dbBusySlots.push({ startTime: rangeStart, endTime: rangeEnd });
+          const [h, m] = rangeEnd.split(':').map(Number);
+          let eh = h; let em = m + 30;
+          if (em >= 60) { em = 0; eh += 1; }
+          const endTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+          mergedBusySlots.push({ startTime: rangeStart, endTime });
+          console.log(`    ✅ Added final busy range: ${rangeStart} - ${endTime}`);
         }
       }
-
-      // 캘린더 busy와 DB busy를 합집합으로 병합
-      const toKeySet = (slots: Array<{startTime:string; endTime:string}>) => {
-        const set = new Set<string>();
-        slots.forEach(({ startTime, endTime }) => {
-          let [h, m] = startTime.split(':').map(Number);
-          const [eh, em] = endTime.split(':').map(Number);
-          while (h < eh || (h === eh && m < em)) {
-            set.add(`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`);
-            m += 30; if (m >= 60) { m = 0; h += 1; }
-          }
-        });
-        return set;
-      };
-
-      const calSet = toKeySet(mergedBusySlots);
-      const dbSet = toKeySet(dbBusySlots);
-      const unionKeys = new Set<string>([...calSet, ...dbSet]);
-
-      // 키들을 연속 구간으로 재조립
-      const sorted = Array.from(unionKeys).sort();
-      let curStart: string | null = null;
-      let curEnd: string | null = null;
-      const merged: Array<{ startTime: string; endTime: string }> = [];
-      sorted.forEach((t, idx) => {
-        if (!curStart) { curStart = t; curEnd = t; return; }
-        // 이전 슬롯과 30분 연속인지 확인
-        const [ph, pm] = (curEnd as string).split(':').map(Number);
-        let nh = ph; let nm = pm + 30; if (nm >= 60) { nm = 0; nh += 1; }
-        const expect = `${String(nh).padStart(2,'0')}:${String(nm).padStart(2,'0')}`;
-        if (t === expect) {
-          curEnd = t;
-        } else {
-          merged.push({ startTime: curStart as string, endTime: curEnd as string });
-          curStart = t; curEnd = t;
-        }
-        if (idx === sorted.length - 1) {
-          merged.push({ startTime: curStart as string, endTime: curEnd as string });
-        }
-      });
-
-      mergedBusySlots = merged;
     }
 
     return NextResponse.json({
@@ -164,8 +165,6 @@ export async function GET(request: NextRequest) {
         roomTypeReceived: roomType,
         roomTypeProcessed: roomType || undefined,
         busySlotsCount: mergedBusySlots.length,
-        dbBusySlotsCount: dbBusySlots.length,
-        calendarBusySlotsCount: calendarBusySlots.length,
       },
     });
   } catch (error: any) {
