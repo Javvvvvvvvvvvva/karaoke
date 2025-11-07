@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
           } else {
             if (rangeStart && rangeEnd) {
               // endTime은 마지막 슬롯 + 30분
-              const [h, m] = rangeEnd.split(':').map(Number);
+              const [h, m] = (rangeEnd as string).split(':').map(Number);
               let eh = h; let em = m + 30;
               if (em >= 60) { em = 0; eh += 1; }
               const endTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
         });
         
         if (rangeStart && rangeEnd) {
-          const [h, m] = rangeEnd.split(':').map(Number);
+          const [h, m] = (rangeEnd as string).split(':').map(Number);
           let eh = h; let em = m + 30;
           if (em >= 60) { em = 0; eh += 1; }
           const endTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
