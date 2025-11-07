@@ -9,7 +9,10 @@ import { format, addDays, addMonths, startOfMonth, endOfMonth, startOfWeek, endO
 const reservationSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   phone: z.string().min(10, 'Please enter a valid phone number'),
-  email: z.string().email().optional().or(z.literal('')),
+  email: z
+    .string()
+    .min(1, 'Email is required')
+    .email('Please enter a valid email address'),
   date: z.string().min(1, 'Please select a date'),
   startTime: z.string().min(1, 'Please select a start time'),
   endTime: z.string().min(1, 'End time is required'), // 자동 계산되지만 검증용으로 유지
@@ -306,11 +309,12 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       isValid = selectedRoom !== null && startTime !== '' && duration !== '';
     } else if (currentStep === 3) {
       // For step 3, validate required fields
-      const name = watch('name');
-      const phone = watch('phone');
-      const guests = watch('guests');
-      const dob = watch('dob');
-      isValid = name !== '' && phone !== '' && guests > 0 && dob !== '';
+      const name = watch('name') || '';
+      const phone = watch('phone') || '';
+      const email = watch('email') || '';
+      const guests = watch('guests') ?? 0;
+      const dob = watch('dob') || '';
+      isValid = name !== '' && phone !== '' && email !== '' && guests > 0 && dob !== '';
     } else if (currentStep === 4) {
       // For step 4, validate checkboxes
       const ageConfirmed = watch('ageConfirmed');
@@ -476,7 +480,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                   }`}
                 >
                   <div className="font-medium text-lg sm:text-xl lg:text-2xl">Small Room</div>
-                  <div className="text-sm sm:text-base lg:text-lg opacity-70">Up to 8 people</div>
+                  <div className="text-sm sm:text-base lg:text-lg opacity-70">1-8 people</div>
                   <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$37/hour</div>
                 </button>
                 <button
@@ -489,7 +493,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                   }`}
                 >
                   <div className="font-medium text-lg sm:text-xl lg:text-2xl">Large Room</div>
-                  <div className="text-sm sm:text-base lg:text-lg opacity-70">Up to 15 people</div>
+                  <div className="text-sm sm:text-base lg:text-lg opacity-70">9-15 people</div>
                   <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$47/hour</div>
                 </button>
               </div>
@@ -653,7 +657,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               </div>
 
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Email (Optional)</label>
+                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Email *</label>
                 <input
                   {...register('email')}
                   type="email"

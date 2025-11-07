@@ -120,7 +120,7 @@ export default function ReservePage() {
       {/* Header */}
       <div className="bg-black/20 backdrop-blur-sm">
         <div className="px-6 lg:px-12">
-          <div className="flex justify-between items-center py-8 lg:py-12">
+          <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center py-8 lg:py-12">
             <div>
               <Link href="/" className="text-white hover:text-gray-200 transition-colors">
                 <h1 className="text-3xl lg:text-5xl font-serif">KOREA RESTAURANT</h1>
@@ -129,7 +129,7 @@ export default function ReservePage() {
             </div>
             <Link 
               href="/"
-              className="text-white hover:text-gray-200 transition-colors text-lg lg:text-2xl"
+              className="text-white hover:text-gray-200 transition-colors text-lg lg:text-2xl self-end sm:self-auto"
             >
               ← Back to Home
             </Link>
