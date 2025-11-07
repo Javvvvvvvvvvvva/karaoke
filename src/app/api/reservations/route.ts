@@ -81,11 +81,11 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // 1. 시간대에 겹치는 DB 예약 확인 (pending + approved)
+    // 1. 시간대에 겹치는 DB 예약 확인 (pending만 - approved는 구글 캘린더에 있음)
     const { data: overlappingReservations, error: overlapErr } = await supabaseAdmin
       .from('reservations')
       .select('id, requested_room_type, rooms(type)')
-      .in('status', ['pending', 'approved'])
+      .in('status', ['pending'])
       .lt('start_time', end_time)
       .gt('end_time', start_time);
 
