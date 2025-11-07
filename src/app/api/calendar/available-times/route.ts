@@ -50,10 +50,11 @@ export async function GET(request: NextRequest) {
         const dayStart = `${date}T00:00:00-06:00`;
         const nextDayEnd = new Date(new Date(date).getTime() + 48 * 60 * 60 * 1000).toISOString();
         
+        // DB에서는 pending만 조회 (approved는 이미 구글 캘린더에 있음 - 중복 방지)
         const { data: allReservations, error: resError } = await supabase
           .from('reservations')
           .select('start_time, end_time, room_id, status, requested_room_type, rooms(type)')
-          .in('status', ['pending', 'approved'])
+          .in('status', ['pending'])
           .gte('start_time', dayStart)
           .lt('start_time', nextDayEnd);
         
