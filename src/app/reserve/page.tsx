@@ -120,7 +120,7 @@ export default function ReservePage() {
       {/* Header */}
       <div className="bg-black/20 backdrop-blur-sm">
         <div className="px-6 lg:px-12">
-          <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center py-8 lg:py-12">
+          <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center py-4 lg:py-6">
             <div>
               <Link href="/" className="text-white hover:text-gray-200 transition-colors">
                 <h1 className="text-3xl lg:text-5xl font-serif">KOREA RESTAURANT</h1>
@@ -138,38 +138,40 @@ export default function ReservePage() {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 px-6 lg:px-12 py-8 lg:py-12">
-        <div className="text-center mb-8 lg:mb-12">
-          <h1 className="text-4xl lg:text-6xl xl:text-7xl font-serif text-white mb-4 lg:mb-6">
-            Make a Reservation
-          </h1>
-          <p className="text-lg lg:text-2xl xl:text-3xl text-gray-200 max-w-4xl mx-auto leading-relaxed">
-            Book your karaoke room for the perfect night out. All reservations require approval and will be confirmed via email.
-          </p>
-        </div>
-
-        {isSubmitting && (
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center bg-white/10 backdrop-blur-sm rounded-lg px-6 py-3 text-white">
-              <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-              Processing...
-            </div>
+      <div className="flex-1 px-6 lg:px-12 xl:px-16 py-4 lg:py-6 flex flex-col items-center justify-center">
+        <div className="w-full max-w-[1400px]">
+          <div className="text-center mb-6 lg:mb-8 flex flex-col items-center">
+            <h1 className="text-3xl lg:text-5xl xl:text-6xl font-serif text-white mb-4 lg:mb-5 text-center w-full">
+              Make a Reservation
+            </h1>
+            <p className="text-base lg:text-lg xl:text-xl text-gray-200 max-w-4xl leading-relaxed text-center w-full px-4">
+              Book your karaoke room for the perfect night out. All reservations require approval and will be confirmed via email.
+            </p>
           </div>
-        )}
 
-        <ReservationForm onSubmit={handleSubmit} isSubmitting={isSubmitting} />
+          {isSubmitting && (
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center bg-white/10 backdrop-blur-sm rounded-lg px-6 py-3 text-white">
+                <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Processing...
+              </div>
+            </div>
+          )}
+
+          <ReservationForm onSubmit={handleSubmit} isSubmitting={isSubmitting} />
+        </div>
       </div>
 
       {/* Footer */}
       <div className="mt-auto bg-black/20 backdrop-blur-sm border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <div className="text-center">
-            <h3 className="text-base sm:text-lg font-semibold text-white mb-2">Important Notice</h3>
-            <p className="text-sm sm:text-base text-gray-200">
-              Same-day and next-day bookings are only accepted by phone. Please call (612) 331-1260 for immediate reservations.
+        <div className="flex justify-center items-center w-full px-4 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-6">
+          <div className="text-center w-full max-w-5xl">
+            <h3 className="text-lg sm:text-xl lg:text-2xl xl:text-3xl font-semibold text-white mb-2 lg:mb-3 text-center">Important Notice</h3>
+            <p className="text-sm sm:text-base lg:text-lg xl:text-xl text-gray-200 leading-relaxed text-center mx-auto">
+              Same-day and next-day bookings are only accepted by phone. Please call <span className="text-yellow-500 font-mono">(612) 331-1260</span> for immediate reservations.
             </p>
           </div>
         </div>

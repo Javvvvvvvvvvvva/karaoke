@@ -107,27 +107,43 @@ export async function GET(request: NextRequest) {
         console.log(`📊 Found ${calendarEvents.length} calendar events for ${roomType} room`);
         
         calendarEvents.forEach((event: any) => {
-          if (!event.startTime || !event.endTime) return;
-          const [sh, sm] = event.startTime.split(':').map(Number);
-          const [eh, em] = event.endTime.split(':').map(Number);
-          let h = sh; let m = sm;
+          if (!event.start || !event.end) return;
           
-          while (h < eh || (h === eh && m < em)) {
-            const key = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+          // ISO Date 객체로 직접 처리 (자정 넘어가는 경우 처리)
+          let current = new Date(event.start);
+          const endDate = new Date(event.end);
+          
+          while (current < endDate) {
+            const { hh, mm } = toChicagoTime(current.toISOString());
+            const key = `${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
             counts[key] = (counts[key] || 0) + 1;
-            m += 30;
-            if (m >= 60) { m = 0; h += 1; }
+            
+            // 30분 추가
+            current = new Date(current.getTime() + 30 * 60 * 1000);
           }
         });
 
         console.log(`📊 Combined counts for ${roomType} room:`, counts);
 
         // counts가 용량을 초과/충족하는 구간을 busy로 변환
-        const timeKeys = Object.keys(counts).sort();
+        // 자정 이후 슬롯(00:00~05:59)과 일반 슬롯(06:00~23:59)을 분리
+        const timeKeys = Object.keys(counts);
+        const beforeMidnight = timeKeys.filter(t => {
+          const [h] = t.split(':').map(Number);
+          return h >= 6; // 06:00 이후만 (일반 영업시간)
+        }).sort();
+        const afterMidnight = timeKeys.filter(t => {
+          const [h] = t.split(':').map(Number);
+          return h < 6; // 00:00~05:59 (다음날 새벽)
+        }).sort();
+        
+        // 정상 순서로 처리: 영업시간(06:00~23:59) → 새벽(00:00~05:59)
+        const sortedTimeKeys = [...beforeMidnight, ...afterMidnight];
+        
         let rangeStart: string | null = null;
         let rangeEnd: string | null = null;
         
-        timeKeys.forEach((t) => {
+        sortedTimeKeys.forEach((t) => {
           const c = counts[t] || 0;
           console.log(`  📊 Slot ${t}: ${c}/${maxCapacity}`);
           if (c >= maxCapacity) {

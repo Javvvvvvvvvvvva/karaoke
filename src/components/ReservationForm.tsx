@@ -21,7 +21,6 @@ const reservationSchema = z.object({
   dob: z.string().min(1, 'Date of birth is required'),
   notes: z.string().optional(),
   termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
-  ageConfirmed: z.boolean().refine(val => val === true, 'You must be 21 or older'),
   selectedRoom: z.enum(['small','large']),
 });
 
@@ -343,13 +342,13 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   return (
     <div className="w-full px-0">
       {/* Progress Steps */}
-      <div className="flex justify-center mb-10 lg:mb-16">
+      <div className="flex justify-center mb-8 lg:mb-12 xl:mb-16">
         {[1, 2, 3, 4].map((step) => (
           <div key={step} className="flex items-center">
             <div
-              className={`w-10 h-10 lg:w-14 lg:h-14 rounded-full border-2 flex items-center justify-center text-base lg:text-xl ${
+              className={`w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 xl:w-16 xl:h-16 rounded-full border-2 flex items-center justify-center text-base sm:text-lg lg:text-xl xl:text-2xl font-semibold ${
                 step <= currentStep
-                  ? 'border-white bg-white text-black'
+                  ? 'border-white bg-white text-black shadow-lg'
                   : 'border-white/30 text-white/50'
               }`}
             >
@@ -357,7 +356,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             </div>
             {step < 4 && (
               <div
-                className={`w-16 lg:w-24 h-0.5 mx-4 lg:mx-6 ${
+                className={`w-16 sm:w-20 lg:w-24 xl:w-32 h-0.5 mx-2 sm:mx-3 lg:mx-4 xl:mx-6 rounded-full ${
                   step < currentStep ? 'bg-white' : 'bg-white/30'
                 }`}
               />
@@ -366,14 +365,14 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         ))}
       </div>
 
-      <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-10 lg:space-y-16">
+      <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-6 lg:space-y-10">
         {/* Step 1: Date Selection */}
         {currentStep === 1 && (
           <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Date</h2>
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl xl:text-5xl font-serif mb-4 sm:mb-6 lg:mb-8 text-center">Select Date</h2>
             
             {/* Calendar Header */}
-            <div className="flex justify-between items-center mb-6 sm:mb-8 lg:mb-10">
+            <div className="flex justify-between items-center mb-4 sm:mb-6 lg:mb-8">
               <button
                 type="button"
                 onClick={goToPreviousMonth}
@@ -384,7 +383,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 </svg>
               </button>
               
-              <h3 className="text-xl sm:text-2xl lg:text-3xl font-serif text-white">
+              <h3 className="text-xl sm:text-2xl lg:text-3xl xl:text-4xl font-serif text-white">
                 {format(currentMonth, 'MMMM yyyy')}
               </h3>
               
@@ -400,10 +399,10 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             </div>
             
             {/* Calendar Grid */}
-            <div className="grid grid-cols-7 gap-3 sm:gap-4 lg:gap-5">
+            <div className="grid grid-cols-7 gap-2 sm:gap-3 lg:gap-4 xl:gap-5">
               {/* Day Headers */}
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                <div key={day} className="text-center text-sm sm:text-base lg:text-lg font-medium text-gray-400 py-3 sm:py-4 lg:py-5">
+                <div key={day} className="text-center text-sm sm:text-base lg:text-lg xl:text-xl font-medium text-gray-400 py-2 sm:py-3 lg:py-4">
                   {day}
                 </div>
               ))}
@@ -421,17 +420,17 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                     type="button"
                     onClick={() => handleDateSelect(date)}
                     disabled={!isAvailable}
-                    className={`p-4 sm:p-5 lg:p-6 rounded-lg text-center transition-all duration-200 min-h-[60px] sm:min-h-[70px] lg:min-h-[80px] flex items-center justify-center ${
+                    className={`p-3 sm:p-4 lg:p-5 xl:p-6 rounded-lg text-center transition-all duration-200 min-h-[50px] sm:min-h-[60px] lg:min-h-[70px] xl:min-h-[80px] flex items-center justify-center ${
                       isSelected
-                        ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
+                        ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-xl scale-105'
                         : isAvailable && isCurrentMonth
-                        ? 'bg-gray-800 text-white hover:bg-gray-700 hover:scale-105'
+                        ? 'bg-gray-800 text-white hover:bg-gray-700 hover:scale-105 hover:shadow-lg'
                         : isCurrentMonth
                         ? 'bg-gray-900 text-gray-500 cursor-not-allowed'
                         : 'bg-transparent text-gray-600'
                     }`}
                   >
-                    <div className="text-base sm:text-lg lg:text-xl font-medium">
+                    <div className="text-sm sm:text-base lg:text-lg xl:text-xl font-medium">
                       {format(date, 'd')}
                     </div>
                   </button>
@@ -440,19 +439,19 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             </div>
             
             {/* Available Dates Notice */}
-            <div className="mt-6 sm:mt-8 lg:mt-10 text-center">
-              <p className="text-sm sm:text-base lg:text-lg text-gray-400">
+            <div className="mt-4 sm:mt-6 lg:mt-8 text-center">
+              <p className="text-sm sm:text-base lg:text-lg xl:text-xl text-gray-400">
                 Available dates are highlighted. Minimum 2 days advance booking required.
               </p>
             </div>
             {errors.date && (
-              <p className="text-red-400 text-sm mt-2">{errors.date.message}</p>
+              <p className="text-red-400 text-sm sm:text-base mt-2 text-center">{errors.date.message}</p>
             )}
-            <div className="flex justify-end mt-8 sm:mt-10 lg:mt-12">
+            <div className="flex justify-center mt-5 sm:mt-6 lg:mt-8">
               <button
                 type="button"
                 onClick={nextStep}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 sm:px-10 lg:px-14 xl:px-16 py-3 sm:py-3.5 lg:py-4 xl:py-5 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl xl:text-2xl disabled:opacity-50 disabled:cursor-not-allowed shadow-2xl hover:shadow-yellow-500/20 transform hover:scale-105"
                 disabled={!selectedDate}
               >
                 Next
@@ -754,7 +753,6 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 <p>• Cancellations must be made at least 24 hours in advance.</p>
                 <p>• Same-day bookings are only accepted by phone.</p>
                 <p>• All reservations require manual approval.</p>
-                <p>• You must be 21 or older to make a reservation.</p>
                 <p>• No outside food or drinks allowed.</p>
                 <p>• Management reserves the right to refuse service.</p>
               </div>
@@ -762,20 +760,6 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
             {/* Checkboxes */}
             <div className="space-y-4 sm:space-y-6 lg:space-y-8 mb-6 sm:mb-8 lg:mb-10">
-              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5">
-                <input
-                  {...register('ageConfirmed')}
-                  type="checkbox"
-                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
-                />
-                <span className="text-sm sm:text-base lg:text-lg">
-                  I confirm that I am 21 years of age or older *
-                </span>
-              </label>
-              {errors.ageConfirmed && (
-                <p className="text-red-400 text-xs sm:text-sm lg:text-base">{errors.ageConfirmed.message}</p>
-              )}
-
               <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5">
                 <input
                   {...register('termsAgreed')}
