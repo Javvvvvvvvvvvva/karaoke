@@ -316,9 +316,8 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       isValid = name !== '' && phone !== '' && email !== '' && guests > 0 && dob !== '';
     } else if (currentStep === 4) {
       // For step 4, validate checkboxes
-      const ageConfirmed = watch('ageConfirmed');
       const termsAgreed = watch('termsAgreed');
-      isValid = ageConfirmed && termsAgreed;
+      isValid = termsAgreed;
     } else {
       // For other steps, validate the form
       isValid = await trigger();
