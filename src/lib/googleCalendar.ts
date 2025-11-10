@@ -31,11 +31,14 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
   try {
     const { calendar, calendarId } = getGoogleCalendarClient();
     
-    // 날짜의 시작 시간과 종료 시간 설정 (00:00 ~ 23:59)
+    // 날짜의 시작 시간과 종료 시간 설정
+    // 자정을 넘어가는 예약(금/토 새벽 1시까지)도 포함하기 위해 다음날 오전 6시까지 검색
     // 시간대를 명시적으로 설정 (America/Chicago - CST/CDT)
     const dateStr = date; // YYYY-MM-DD 형식
     const startDate = new Date(`${dateStr}T00:00:00-06:00`); // CST (UTC-6)
-    const endDate = new Date(`${dateStr}T23:59:59-06:00`); // CST (UTC-6)
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 1); // 다음날
+    endDate.setHours(6, 0, 0, 0); // 다음날 오전 6시까지 (자정 넘어가는 예약 포함)
 
     const response = await calendar.events.list({
       calendarId,
@@ -119,15 +122,13 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       console.log(`  📌 Event: ${event.summary || 'No title'} (${roomTypeFromEvent} room)`);
       console.log(`     Time: ${startTime} to ${endTime}`);
       
-      // 시간 슬롯별로 예약 개수 집계
-      const [startHour, startMin] = startTime.split(':').map(Number);
-      const [endHour, endMin] = endTime.split(':').map(Number);
+      // 시간 슬롯별로 예약 개수 집계 (Date 객체로 직접 처리하여 자정 넘어가는 경우도 처리)
+      let current = new Date(start);
+      const endDate = new Date(end);
       
-      let currentHour = startHour;
-      let currentMin = startMin;
-      
-      while (currentHour < endHour || (currentHour === endHour && currentMin < endMin)) {
-        const timeKey = `${String(currentHour).padStart(2, '0')}:${String(currentMin).padStart(2, '0')}`;
+      while (current < endDate) {
+        // Chicago 시간대로 변환
+        const timeKey = formatToChicagoTime(current);
         
         if (!timeSlotBookings[timeKey]) {
           timeSlotBookings[timeKey] = { small: 0, large: 0 };
@@ -136,11 +137,7 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
         timeSlotBookings[timeKey][roomTypeFromEvent]++;
         
         // 30분 단위로 증가
-        currentMin += 30;
-        if (currentMin >= 60) {
-          currentMin = 0;
-          currentHour++;
-        }
+        current = new Date(current.getTime() + 30 * 60 * 1000);
       }
     });
     
