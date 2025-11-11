@@ -19,15 +19,15 @@ export default function Home() {
       {/* Hero Section */}
       <main className="px-6 lg:px-12 xl:px-16 py-12 lg:py-16 xl:py-20">
         <div className="w-full">
-          <div className="text-center mb-12 lg:mb-16 xl:mb-20">
-            <h1 className="text-4xl lg:text-5xl xl:text-6xl font-serif font-light mb-6 lg:mb-8 text-glow leading-tight">
+          <div className="text-center mb-12 lg:mb-20 xl:mb-28">
+            <h1 className="text-4xl lg:text-5xl xl:text-6xl font-serif font-light mb-8 lg:mb-12 xl:mb-16 text-glow leading-tight">
               Reserve Your
               <br />
               Karaoke Room
             </h1>
             <Link 
               href="/reserve" 
-              className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 lg:px-10 xl:px-12 py-4 lg:py-5 xl:py-6 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-lg lg:text-xl xl:text-2xl inline-block shadow-2xl hover:shadow-yellow-500/20 transform hover:scale-105"
+              className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 lg:px-16 xl:px-20 py-4 lg:py-7 xl:py-8 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-lg lg:text-2xl xl:text-3xl inline-block shadow-2xl hover:shadow-yellow-500/50 transform hover:scale-110 animate-pulse-slow"
             >
               Make a Reservation
             </Link>
