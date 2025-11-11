@@ -149,8 +149,19 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       console.log(`📊 Checking room type ${roomType}, max capacity: ${maxCapacity}`);
       console.log(`📊 Total time slots with bookings: ${Object.keys(timeSlotBookings).length}`);
       
-      // 연속된 시간대 그룹화
-      const timeSlots = Object.keys(timeSlotBookings).sort();
+      // 연속된 시간대 그룹화 (시간 순서대로 정렬: 영업시간 → 새벽)
+      const allTimeSlots = Object.keys(timeSlotBookings);
+      const beforeMidnight = allTimeSlots.filter(t => {
+        const [h] = t.split(':').map(Number);
+        return h >= 6; // 06:00 이후 (일반 영업시간)
+      }).sort();
+      const afterMidnight = allTimeSlots.filter(t => {
+        const [h] = t.split(':').map(Number);
+        return h < 6; // 00:00~05:59 (다음날 새벽)
+      }).sort();
+      
+      // 올바른 시간 순서: 영업시간 먼저, 그 다음 새벽
+      const timeSlots = [...beforeMidnight, ...afterMidnight];
       let currentRangeStart: string | null = null;
       let currentRangeEnd: string | null = null;
       
