@@ -202,12 +202,11 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Friday & Saturday: max 2 hours, extended hours
+    // Friday & Saturday: max 2 hours, extended hours (until 23:30, no midnight slots)
     else if ([5, 6].includes(dayOfWeek)) {
-      for (let hour = 11; hour < 25; hour++) {
-        const displayHour = hour > 23 ? hour - 24 : hour;
-        slots.push(`${displayHour.toString().padStart(2, '0')}:00`);
-        slots.push(`${displayHour.toString().padStart(2, '0')}:30`);
+      for (let hour = 11; hour < 24; hour++) {
+        slots.push(`${hour.toString().padStart(2, '0')}:00`);
+        slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
     
