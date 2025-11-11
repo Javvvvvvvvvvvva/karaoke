@@ -105,60 +105,60 @@ export default function Chatbot() {
       {/* Chat Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-6 right-6 lg:bottom-8 lg:right-8 z-50 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-5 lg:p-6 xl:p-7 rounded-full shadow-2xl hover:from-yellow-400 hover:to-yellow-500 transition-all transform hover:scale-110 hover:rotate-12 active:scale-95"
+        className="fixed bottom-6 right-6 z-50 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-4 rounded-full shadow-2xl hover:from-yellow-400 hover:to-yellow-500 transition-all transform hover:scale-110 hover:rotate-12 active:scale-95"
         aria-label="Open chat"
       >
         {isOpen ? (
-          <svg className="w-8 h-8 lg:w-9 lg:h-9 xl:w-10 xl:h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         ) : (
           <div className="relative">
-            <svg className="w-8 h-8 lg:w-9 lg:h-9 xl:w-10 xl:h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
             </svg>
-            <span className="absolute -top-1 -right-1 w-4 h-4 lg:w-5 lg:h-5 bg-red-500 rounded-full animate-pulse"></span>
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
           </div>
         )}
       </button>
 
       {/* Chat Window */}
       {isOpen && (
-        <div className="fixed bottom-24 lg:bottom-28 right-6 lg:right-8 z-50 w-[90vw] sm:w-[450px] lg:w-[500px] xl:w-[550px] h-[75vh] sm:h-[700px] lg:h-[750px] xl:h-[800px] bg-gray-900 border border-white/20 rounded-xl shadow-2xl flex flex-col animate-fadeIn">
+        <div className="fixed bottom-20 right-6 z-50 w-[90vw] sm:w-[380px] h-[70vh] sm:h-[550px] bg-gray-900 border border-white/20 rounded-xl shadow-2xl flex flex-col animate-fadeIn">
           {/* Header */}
-          <div className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-5 lg:p-6 rounded-t-xl">
-            <div className="flex items-center gap-3">
-              <span className="text-3xl lg:text-4xl">🎤</span>
+          <div className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-4 rounded-t-xl">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl">🎤</span>
               <div>
-                <h3 className="font-serif text-xl lg:text-2xl font-semibold">Karaoke Assistant</h3>
-                <p className="text-sm lg:text-base opacity-80">We're here to help!</p>
+                <h3 className="font-serif text-lg font-semibold">Karaoke Assistant</h3>
+                <p className="text-xs opacity-80">We're here to help!</p>
               </div>
             </div>
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-5 lg:p-6 space-y-4 lg:space-y-5">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {messages.map((message, index) => (
               <div
                 key={index}
-                className={`flex gap-3 ${message.type === 'user' ? 'justify-end' : 'justify-start'} animate-fadeIn`}
+                className={`flex gap-2 ${message.type === 'user' ? 'justify-end' : 'justify-start'} animate-fadeIn`}
               >
                 {message.type === 'bot' && (
-                  <div className="flex-shrink-0 w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-gradient-to-r from-yellow-500 to-yellow-600 flex items-center justify-center text-black font-bold text-lg lg:text-xl">
+                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-r from-yellow-500 to-yellow-600 flex items-center justify-center text-black font-bold text-sm">
                     🎤
                   </div>
                 )}
                 <div
-                  className={`max-w-[75%] p-4 lg:p-5 rounded-2xl shadow-lg ${
+                  className={`max-w-[75%] p-3 rounded-2xl shadow-lg ${
                     message.type === 'user'
                       ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black rounded-br-none'
                       : 'bg-gray-800 text-white border border-white/20 rounded-bl-none'
                   }`}
                 >
-                  <p className="text-base lg:text-lg leading-relaxed whitespace-pre-line">{message.content}</p>
+                  <p className="text-sm leading-relaxed whitespace-pre-line">{message.content}</p>
                 </div>
                 {message.type === 'user' && (
-                  <div className="flex-shrink-0 w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-white/10 flex items-center justify-center text-white font-bold text-lg lg:text-xl">
+                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white font-bold text-sm">
                     👤
                   </div>
                 )}
@@ -167,15 +167,15 @@ export default function Chatbot() {
             
             {/* Typing Indicator */}
             {isTyping && (
-              <div className="flex gap-3 justify-start animate-fadeIn">
-                <div className="flex-shrink-0 w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-gradient-to-r from-yellow-500 to-yellow-600 flex items-center justify-center text-black font-bold text-lg lg:text-xl">
+              <div className="flex gap-2 justify-start animate-fadeIn">
+                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-r from-yellow-500 to-yellow-600 flex items-center justify-center text-black font-bold text-sm">
                   🎤
                 </div>
-                <div className="bg-gray-800 text-white border border-white/20 p-4 lg:p-5 rounded-2xl rounded-bl-none shadow-lg">
+                <div className="bg-gray-800 text-white border border-white/20 p-3 rounded-2xl rounded-bl-none shadow-lg">
                   <div className="flex gap-1.5">
-                    <div className="w-2.5 h-2.5 lg:w-3 lg:h-3 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '0ms'}}></div>
-                    <div className="w-2.5 h-2.5 lg:w-3 lg:h-3 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '150ms'}}></div>
-                    <div className="w-2.5 h-2.5 lg:w-3 lg:h-3 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '300ms'}}></div>
+                    <div className="w-2 h-2 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '0ms'}}></div>
+                    <div className="w-2 h-2 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '150ms'}}></div>
+                    <div className="w-2 h-2 bg-white/40 rounded-full animate-bounce" style={{animationDelay: '300ms'}}></div>
                   </div>
                 </div>
               </div>
@@ -186,29 +186,29 @@ export default function Chatbot() {
 
           {/* Quick Questions */}
           {messages.length === 1 && !isTyping && (
-            <div className="p-5 lg:p-6 border-t border-white/10 space-y-3 animate-fadeIn">
-              <p className="text-sm lg:text-base text-white/50 mb-4 font-medium">✨ Quick Questions:</p>
+            <div className="p-4 border-t border-white/10 space-y-2 animate-fadeIn">
+              <p className="text-xs text-white/50 mb-3 font-medium">✨ Quick Questions:</p>
               <button
                 onClick={() => handleQuickQuestion('What are your prices?')}
-                className="w-full text-left p-4 lg:p-5 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-base lg:text-lg text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
+                className="w-full text-left p-3 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-sm text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
               >
                 <span className="font-semibold">💰 Pricing Information</span>
               </button>
               <button
                 onClick={() => handleQuickQuestion('How do I make a reservation?')}
-                className="w-full text-left p-4 lg:p-5 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-base lg:text-lg text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
+                className="w-full text-left p-3 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-sm text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
               >
                 <span className="font-semibold">📅 How to Reserve</span>
               </button>
               <button
                 onClick={() => handleQuickQuestion('What are the important rules?')}
-                className="w-full text-left p-4 lg:p-5 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-base lg:text-lg text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
+                className="w-full text-left p-3 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-sm text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
               >
                 <span className="font-semibold">⚠️ Rules & Policies</span>
               </button>
               <button
                 onClick={() => handleQuickQuestion('Tell me about your rooms')}
-                className="w-full text-left p-4 lg:p-5 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-base lg:text-lg text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
+                className="w-full text-left p-3 bg-gray-800 hover:bg-gradient-to-r hover:from-yellow-500/20 hover:to-yellow-600/20 rounded-xl text-sm text-white border border-white/10 hover:border-yellow-500/50 transition-all transform hover:scale-[1.02] hover:shadow-lg"
               >
                 <span className="font-semibold">🏠 Room Options</span>
               </button>
@@ -216,22 +216,22 @@ export default function Chatbot() {
           )}
 
           {/* Input */}
-          <form onSubmit={handleSubmit} className="p-5 lg:p-6 border-t border-white/10 bg-gray-900/50">
-            <div className="flex gap-3">
+          <form onSubmit={handleSubmit} className="p-4 border-t border-white/10 bg-gray-900/50">
+            <div className="flex gap-2">
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Ask me anything..."
                 disabled={isTyping}
-                className="flex-1 bg-gray-800 text-white border border-white/20 rounded-xl px-5 lg:px-6 py-4 lg:py-5 focus:outline-none focus:border-yellow-500 focus:ring-2 focus:ring-yellow-500/20 transition-all text-base lg:text-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 bg-gray-800 text-white border border-white/20 rounded-xl px-4 py-3 focus:outline-none focus:border-yellow-500 focus:ring-2 focus:ring-yellow-500/20 transition-all text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="submit"
                 disabled={isTyping || !input.trim()}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 lg:px-7 py-4 lg:py-5 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-4 py-3 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
               >
-                <svg className="w-6 h-6 lg:w-7 lg:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                 </svg>
               </button>
