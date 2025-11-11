@@ -172,8 +172,39 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
         
         console.log(`  ⏰ Time slot ${timeSlot}: ${count} ${roomType} room(s) booked (max: ${maxCapacity})`);
         
+        // 이전 슬롯과 연속되는지 확인 (30분 차이인지)
+        const isConsecutive = (() => {
+          if (!currentRangeEnd) return true;
+          
+          const [prevH, prevM] = currentRangeEnd.split(':').map(Number);
+          const [currH, currM] = timeSlot.split(':').map(Number);
+          
+          const prevMinutes = prevH * 60 + prevM;
+          const currMinutes = currH * 60 + currM;
+          
+          // 30분 차이여야 연속
+          return (currMinutes - prevMinutes) === 30;
+        })();
+        
         // 가득 찬 경우만 busy로 표시 (예: 스몰방 3개, 라지방 1개)
         if (count >= maxCapacity) {
+          // 연속되지 않으면 이전 범위 종료하고 새로 시작
+          if (!isConsecutive && currentRangeStart && currentRangeEnd) {
+            const [h, m] = currentRangeEnd.split(':').map(Number);
+            let eh = h;
+            let em = m + 30;
+            if (em >= 60) { em = 0; eh += 1; }
+            const actualEndTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+            
+            busySlots.push({
+              startTime: currentRangeStart,
+              endTime: actualEndTime,
+            });
+            console.log(`    ✅ Added busy range: ${currentRangeStart} - ${actualEndTime}`);
+            currentRangeStart = null;
+            currentRangeEnd = null;
+          }
+          
           if (!currentRangeStart) {
             currentRangeStart = timeSlot;
           }
