@@ -57,9 +57,17 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const watchedDate = watch('date');
   const watchedGuests = watch('guests');
 
-  // Generate calendar dates
-  const today = new Date();
-  const minDate = addDays(today, 1); // 1 day from today
+  // Generate calendar dates (based on Chicago time)
+  const getChicagoToday = () => {
+    const now = new Date();
+    const chicagoTime = new Date(now.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
+    // 시간을 자정(00:00)으로 설정하여 날짜만 비교
+    chicagoTime.setHours(0, 0, 0, 0);
+    return chicagoTime;
+  };
+  
+  const today = getChicagoToday();
+  const minDate = addDays(today, 1); // 1 day from today (Chicago time)
   
   const generateCalendarDates = () => {
     const monthStart = startOfMonth(currentMonth);
@@ -236,6 +244,59 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     return `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`;
   };
 
+  // 선택한 시작 시간으로부터 예약 가능한 최대 duration 계산
+  const calculateMaxDuration = (startTime: string): number => {
+    if (!startTime || busyTimes.length === 0) {
+      // busy 없으면 기본 최대값
+      const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
+      return [5, 6].includes(dayOfWeek) ? 2 : 5; // 금/토 2시간, 평일 5시간
+    }
+    
+    const [hour, minute] = startTime.split(':').map(Number);
+    const startMinutes = hour * 60 + minute;
+    
+    // 다음 busy 슬롯까지의 시간 찾기
+    let maxAvailableMinutes = 300; // 기본 5시간 (300분)
+    
+    busyTimes.forEach((busy) => {
+      const [busyHour, busyMinute] = busy.startTime.split(':').map(Number);
+      const busyStartMinutes = busyHour * 60 + busyMinute;
+      
+      // 시작 시간 이후의 busy 슬롯만 고려
+      if (busyStartMinutes > startMinutes) {
+        const availableMinutes = busyStartMinutes - startMinutes;
+        maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
+      }
+    });
+    
+    // 시간으로 변환
+    const maxHours = maxAvailableMinutes / 60;
+    
+    // 금/토는 2시간 제한
+    const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
+    if ([5, 6].includes(dayOfWeek)) {
+      return Math.min(maxHours, 2);
+    }
+    
+    return Math.min(maxHours, 5); // 최대 5시간
+  };
+
+  // 가능한 duration 옵션 생성
+  const getAvailableDurations = (): number[] => {
+    const startTime = watch('startTime');
+    if (!startTime) return [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+    
+    const maxDuration = calculateMaxDuration(startTime);
+    const durations: number[] = [];
+    
+    // 0.5시간(30분)부터 최대 duration까지 생성
+    for (let i = 0.5; i <= maxDuration; i += 0.5) {
+      durations.push(i);
+    }
+    
+    return durations.length > 0 ? durations : [0.5, 1]; // 최소 1개는 있어야 함
+  };
+
   // Duration 변경 핸들러
   const handleDurationChange = (duration: string) => {
     setValue('duration', duration);
@@ -266,11 +327,23 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const handleStartTimeChange = (startTime: string) => {
     setValue('startTime', startTime);
     
+    // 기존 duration이 새로운 최대값을 초과하면 초기화
     const duration = watch('duration');
     if (duration) {
-      const endTime = calculateEndTime(startTime, duration);
-      setValue('endTime', endTime);
-      trigger('endTime');
+      const maxDuration = calculateMaxDuration(startTime);
+      const currentDuration = parseFloat(duration);
+      
+      if (currentDuration > maxDuration) {
+        // 최대값 초과하면 duration 초기화
+        setValue('duration', '');
+        setValue('endTime', '');
+        console.log(`⚠️ Duration reset: ${currentDuration}h exceeds max ${maxDuration}h for ${startTime}`);
+      } else {
+        // 유효하면 endTime 재계산
+        const endTime = calculateEndTime(startTime, duration);
+        setValue('endTime', endTime);
+        trigger('endTime');
+      }
     }
     trigger('startTime');
   };
@@ -569,35 +642,20 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                     {...register('duration')}
                     onChange={(e) => handleDurationChange(e.target.value)}
                     className="form-input w-full text-sm sm:text-base lg:text-lg"
+                    disabled={!watch('startTime')}
                   >
                     <option value="">Select duration</option>
-                    {(() => {
-                      const selectedDateObj = selectedDate ? parseISO(selectedDate) : null;
-                      const dayOfWeek = selectedDateObj?.getDay();
-                      
-                      // 금요일/토요일은 최대 2시간만 가능
-                      if (selectedDateObj && dayOfWeek !== undefined && [5, 6].includes(dayOfWeek)) {
-                        return (
-                          <>
-                            <option value="1">1 hour</option>
-                            <option value="1.5">1.5 hours</option>
-                            <option value="2">2 hours</option>
-                          </>
-                        );
-                      }
-                      
-                      // 다른 요일은 최대 3시간까지 가능
-                      return (
-                        <>
-                          <option value="1">1 hour</option>
-                          <option value="1.5">1.5 hours</option>
-                          <option value="2">2 hours</option>
-                          <option value="2.5">2.5 hours</option>
-                          <option value="3">3 hours</option>
-                        </>
-                      );
-                    })()}
+                    {getAvailableDurations().map((duration) => (
+                      <option key={duration} value={duration}>
+                        {duration} {duration === 1 ? 'hour' : 'hours'}
+                      </option>
+                    ))}
                   </select>
+                  {watch('startTime') && (
+                    <p className="text-xs sm:text-sm text-white/50 mt-2">
+                      Maximum available: {calculateMaxDuration(watch('startTime'))} hours
+                    </p>
+                  )}
                   {errors.duration && (
                     <p className="text-red-400 text-sm mt-1">{errors.duration.message}</p>
                   )}
@@ -755,7 +813,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               <div className="text-xs sm:text-sm lg:text-base text-white/70 space-y-2 sm:space-y-3 max-h-32 sm:max-h-40 lg:max-h-48 overflow-y-auto border border-white/20 rounded p-3 sm:p-4 lg:p-5">
                 <p>• By making a reservation, you agree to our terms and conditions.</p>
                 <p>• You are responsible for any damages or cleaning fees.</p>
-                <p>• Cancellations must be made at least 24 hours in advance.</p>
+                <p>• Cancellations must be made at least 12 hours in advance.</p>
                 <p>• Same-day bookings are only accepted by phone.</p>
                 <p>• All reservations require manual approval.</p>
                 <p>• No outside food or drinks allowed.</p>

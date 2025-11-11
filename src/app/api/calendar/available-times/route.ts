@@ -146,7 +146,33 @@ export async function GET(request: NextRequest) {
         sortedTimeKeys.forEach((t) => {
           const c = counts[t] || 0;
           console.log(`  📊 Slot ${t}: ${c}/${maxCapacity}`);
+          
+          // 이전 슬롯과 연속되는지 확인 (30분 차이인지)
+          const isConsecutive = (() => {
+            if (!rangeEnd) return true;
+            
+            const [prevH, prevM] = rangeEnd.split(':').map(Number);
+            const [currH, currM] = t.split(':').map(Number);
+            
+            const prevMinutes = prevH * 60 + prevM;
+            const currMinutes = currH * 60 + currM;
+            
+            // 30분 차이여야 연속
+            return (currMinutes - prevMinutes) === 30;
+          })();
+          
           if (c >= maxCapacity) {
+            // 연속되지 않으면 이전 범위 종료하고 새로 시작
+            if (!isConsecutive && rangeStart && rangeEnd) {
+              const [h, m] = rangeEnd.split(':').map(Number);
+              let eh = h; let em = m + 30;
+              if (em >= 60) { em = 0; eh += 1; }
+              const endTime = `${String(eh).padStart(2,'0')}:${String(em).padStart(2,'0')}`;
+              mergedBusySlots.push({ startTime: rangeStart, endTime });
+              console.log(`    ✅ Added busy range: ${rangeStart} - ${endTime}`);
+              rangeStart = null; rangeEnd = null;
+            }
+            
             if (!rangeStart) rangeStart = t;
             rangeEnd = t;
           } else {

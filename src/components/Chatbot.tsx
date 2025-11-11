@@ -18,7 +18,7 @@ const FAQ_RESPONSES = {
   },
   important: {
     keywords: ['rule', 'policy', 'important', 'notice', 'requirement', 'restriction', 'must', 'cancel', 'age', 'refund'],
-    response: `⚠️ Important Things to Know:\n\n🔞 You must be 21+ years old\n📆 Book at least 1 day in advance\n❌ Cancellations need 24 hours notice\n🍜 No outside food or drinks\n🎊 Fridays & Saturdays: 2-hour max\n✅ All bookings require our approval\n\nWe want everyone to have a great time! 🎤`
+    response: `Important Things to Know:\n\n• Book at least 1 day in advance\n• Cancellations need 12 hours notice\n• No outside food or drinks\n• Fridays & Saturdays: 2-hour max\n• All bookings require our approval\n\nWe want everyone to have a great time!`
   },
   rooms: {
     keywords: ['room', 'capacity', 'size', 'space', 'people', 'group', 'fit', 'accommodate'],
@@ -30,7 +30,7 @@ const FAQ_RESPONSES = {
   },
   food: {
     keywords: ['food', 'eat', 'meal', 'menu', 'dinner', 'lunch', 'drink', 'beverage', 'order', 'restaurant'],
-    response: `🍜 Food & Drinks:\n\nYes! You can order food from our restaurant!\n\n✨ We're a full Korean restaurant with a complete menu\n🍺 Full bar available\n🎉 Perfect for combining dinner with karaoke\n\n💡 Ask your server about our menu when you arrive, or call (612) 331-1260 for menu details!`
+    response: `🍜 Food & Drinks:\n\nYes! You can order food from our restaurant!\n\n✨ We're a full Korean restaurant with a complete menu\n🥤 Soft drinks and non-alcoholic beverages available\n🎉 Perfect for combining dinner with karaoke\n\n💡 Ask your server about our menu when you arrive, or call (612) 331-1260 for menu details!`
   }
 };
 
