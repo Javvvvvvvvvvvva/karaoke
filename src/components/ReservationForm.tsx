@@ -188,23 +188,30 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     
     const slots = [];
     
-    // Weekdays (Mon-Thu, Sun): 30min, 1hr, 2hr sessions
-    if ([0, 1, 2, 3].includes(dayOfWeek)) {
+    // Monday-Wednesday: 11am-8pm
+    if ([1, 2, 3].includes(dayOfWeek)) {
       for (let hour = 11; hour < 20; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Thursday: extended hours
+    // Thursday: 11am-11pm
     else if (dayOfWeek === 4) {
       for (let hour = 11; hour < 23; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Friday & Saturday: max 2 hours, extended hours (until 23:30, no midnight slots)
+    // Friday & Saturday: 11am-1am (until 23:30, no midnight slots)
     else if ([5, 6].includes(dayOfWeek)) {
       for (let hour = 11; hour < 24; hour++) {
+        slots.push(`${hour.toString().padStart(2, '0')}:00`);
+        slots.push(`${hour.toString().padStart(2, '0')}:30`);
+      }
+    }
+    // Sunday: 5pm-11pm
+    else if (dayOfWeek === 0) {
+      for (let hour = 17; hour < 23; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
