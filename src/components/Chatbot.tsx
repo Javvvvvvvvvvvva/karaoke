@@ -105,26 +105,26 @@ export default function Chatbot() {
       {/* Chat Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-6 right-6 z-50 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-4 rounded-full shadow-2xl hover:from-yellow-400 hover:to-yellow-500 transition-all transform hover:scale-110 hover:rotate-12 active:scale-95"
+        className="fixed bottom-6 right-6 lg:bottom-8 lg:right-8 z-50 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-4 lg:p-6 rounded-full shadow-2xl hover:from-yellow-400 hover:to-yellow-500 transition-all transform hover:scale-110 hover:rotate-12 active:scale-95"
         aria-label="Open chat"
       >
         {isOpen ? (
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+          <svg className="w-6 h-6 lg:w-8 lg:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         ) : (
           <div className="relative">
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+            <svg className="w-6 h-6 lg:w-8 lg:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
             </svg>
-            <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
+            <span className="absolute -top-1 -right-1 w-3 h-3 lg:w-4 lg:h-4 bg-red-500 rounded-full animate-pulse"></span>
           </div>
         )}
       </button>
 
       {/* Chat Window */}
       {isOpen && (
-        <div className="fixed bottom-20 right-6 z-50 w-[90vw] sm:w-[380px] h-[70vh] sm:h-[550px] bg-gray-900 border border-white/20 rounded-xl shadow-2xl flex flex-col animate-fadeIn">
+        <div className="fixed bottom-20 right-6 lg:bottom-24 lg:right-8 z-50 w-[90vw] sm:w-[380px] h-[70vh] sm:h-[550px] bg-gray-900 border border-white/20 rounded-xl shadow-2xl flex flex-col animate-fadeIn">
           {/* Header */}
           <div className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black p-4 rounded-t-xl">
             <div className="flex items-center gap-2">
