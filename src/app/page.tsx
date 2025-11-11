@@ -6,7 +6,7 @@ export default function Home() {
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-800 text-white">
       {/* Navigation */}
       <nav className="border-b border-white/20 px-6 lg:px-12 xl:px-16 py-4 lg:py-5 xl:py-6 backdrop-blur-sm bg-black/30">
-        <div className="flex justify-between items-center max-w-7xl mx-auto">
+        <div className="flex justify-between items-center">
           <div className="text-2xl lg:text-3xl xl:text-4xl font-serif font-light tracking-wide">
             KOREA RESTAURANT
           </div>
@@ -18,7 +18,7 @@ export default function Home() {
 
       {/* Hero Section */}
       <main className="px-6 lg:px-12 xl:px-16 py-12 lg:py-16 xl:py-20">
-        <div className="w-full max-w-7xl mx-auto">
+        <div className="w-full">
           <div className="text-center mb-12 lg:mb-16 xl:mb-20">
             <h1 className="text-4xl lg:text-5xl xl:text-6xl font-serif font-light mb-6 lg:mb-8 text-glow leading-tight">
               Reserve Your
