@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { getGoogleCalendarClient } from '@/lib/googleCalendar';
+import { sendNewReservationNotification, sendReservationConfirmation } from '@/lib/email';
 
 export async function GET(request: NextRequest) {
   try {
@@ -164,6 +165,68 @@ export async function POST(request: NextRequest) {
 
     if (insertErr) {
       throw insertErr;
+    }
+
+    // 이메일 전송 (비동기, 실패해도 예약은 성공으로 처리)
+    try {
+      const startDateTime = new Date(start_time);
+      const endDateTime = new Date(end_time);
+      const durationHours = (endDateTime.getTime() - startDateTime.getTime()) / (1000 * 60 * 60);
+      
+      // 관리자에게 알림 이메일 전송
+      await sendNewReservationNotification({
+        reservationId: newReservation.id,
+        customerName: name,
+        customerPhone: phone,
+        customerEmail: email,
+        date: start_time.split('T')[0],
+        startTime: startDateTime.toLocaleTimeString('en-US', { 
+          hour: '2-digit', 
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'America/Chicago'
+        }),
+        endTime: endDateTime.toLocaleTimeString('en-US', { 
+          hour: '2-digit', 
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'America/Chicago'
+        }),
+        duration: `${durationHours} ${durationHours === 1 ? 'hour' : 'hours'}`,
+        guests,
+        roomType: requested_room_type,
+        notes,
+      });
+
+      // 고객에게 확인 이메일 전송
+      if (email) {
+        await sendReservationConfirmation({
+          reservationId: newReservation.id,
+          customerName: name,
+          customerPhone: phone,
+          customerEmail: email,
+          date: start_time.split('T')[0],
+          startTime: startDateTime.toLocaleTimeString('en-US', { 
+            hour: '2-digit', 
+            minute: '2-digit',
+            hour12: false,
+            timeZone: 'America/Chicago'
+          }),
+          endTime: endDateTime.toLocaleTimeString('en-US', { 
+            hour: '2-digit', 
+            minute: '2-digit',
+            hour12: false,
+            timeZone: 'America/Chicago'
+          }),
+          duration: `${durationHours} ${durationHours === 1 ? 'hour' : 'hours'}`,
+          guests,
+          roomType: requested_room_type,
+          notes,
+        });
+      }
+    } catch (emailError) {
+      // 이메일 전송 실패해도 예약은 성공으로 처리
+      console.error('Error sending notification emails:', emailError);
     }
 
     return NextResponse.json({ 
