@@ -45,6 +45,21 @@ export default function ReservePage() {
 
       const offset = getChicagoOffset(data.date);
 
+      // Calculate end date (handle midnight crossing)
+      const [startHour, startMin] = data.startTime.split(':').map(Number);
+      const [endHour, endMin] = data.endTime.split(':').map(Number);
+      
+      const startMinutes = startHour * 60 + startMin;
+      const endMinutes = endHour * 60 + endMin;
+      
+      // If end time is earlier than start time, it's the next day
+      let endDate = data.date;
+      if (endMinutes < startMinutes) {
+        const dateObj = new Date(data.date);
+        dateObj.setDate(dateObj.getDate() + 1);
+        endDate = dateObj.toISOString().split('T')[0];
+      }
+
       // Create reservation via API (with validation)
       const reservationData = {
         name: data.name,
@@ -53,7 +68,7 @@ export default function ReservePage() {
         dob: data.dob,
         notes: data.notes || null,
         start_time: `${data.date}T${data.startTime}:00${offset}`,
-        end_time: `${data.date}T${data.endTime}:00${offset}`,
+        end_time: `${endDate}T${data.endTime}:00${offset}`,
         guests: data.guests,
         requested_room_type: roomType,
       };
