@@ -82,10 +82,33 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       const summary = event.summary || '';
       const text = `${description} ${summary}`.toLowerCase();
       
-      // "small" 또는 "large" 키워드 찾기
-      if (text.includes('small room') || text.includes('small')) {
+      // Small room 패턴들
+      // - "small room", "small"
+      // - "s 1", "s 2", "s 3", "s1", "s2", "s3" (공백 있거나 없거나)
+      const smallPatterns = [
+        /\bsmall\s*room\b/i,           // "small room", "small  room"
+        /\bsmall\b/i,                   // "small" (단어 경계로 정확히 매칭)
+        /\bs\s*1\b/i,                   // "s 1", "s1"
+        /\bs\s*2\b/i,                   // "s 2", "s2"
+        /\bs\s*3\b/i,                   // "s 3", "s3"
+      ];
+      
+      // Large room 패턴들
+      // - "large room", "large"
+      // - "L", "l" (단독)
+      const largePatterns = [
+        /\blarge\s*room\b/i,            // "large room", "large  room"
+        /\blarge\b/i,                   // "large" (단어 경계로 정확히 매칭)
+        /\bL\b/,                        // "L" (대문자 L 단독)
+      ];
+      
+      // Small room 체크
+      if (smallPatterns.some(pattern => pattern.test(text))) {
         return 'small';
-      } else if (text.includes('large room') || text.includes('large')) {
+      }
+      
+      // Large room 체크
+      if (largePatterns.some(pattern => pattern.test(text))) {
         return 'large';
       }
       

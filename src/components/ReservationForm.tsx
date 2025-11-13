@@ -67,7 +67,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   };
   
   const today = getChicagoToday();
-  const minDate = addDays(today, 1); // 1 day from today (Chicago time)
+  const minDate = today; // Same-day booking allowed (Chicago time)
   
   const generateCalendarDates = () => {
     const monthStart = startOfMonth(currentMonth);
@@ -519,7 +519,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             {/* Available Dates Notice */}
             <div className="mt-4 sm:mt-6 lg:mt-8 text-center">
               <p className="text-sm sm:text-base lg:text-lg xl:text-xl text-gray-400">
-                Available dates are highlighted. Minimum 1 day advance booking required.
+                Available dates are highlighted. Same-day reservations are welcome!
               </p>
             </div>
             {errors.date && (

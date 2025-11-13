@@ -14,11 +14,11 @@ const FAQ_RESPONSES = {
   },
   reservation: {
     keywords: ['reservation', 'reserve', 'book', 'booking', 'how to', 'schedule', 'appointment', 'make'],
-    response: `📅 Making a reservation is easy!\n\n1️⃣ Click "Make a Reservation" on our homepage\n2️⃣ Pick your preferred date (book at least 1 day ahead)\n3️⃣ Choose your room size\n4️⃣ Fill in your details and submit\n\n✨ All reservations need approval - we'll confirm via email!\n\n⚠️ Need same-day booking? Call us at (612) 331-1260`
+    response: `📅 Making a reservation is easy!\n\n1️⃣ Click "Make a Reservation" on our homepage\n2️⃣ Pick your preferred date (same-day bookings welcome!)\n3️⃣ Choose your room size\n4️⃣ Fill in your details and submit\n\n✨ All reservations need approval - we'll confirm via email!\n\n🎉 Same-day reservations are now available online!`
   },
   important: {
     keywords: ['rule', 'policy', 'important', 'notice', 'requirement', 'restriction', 'must', 'cancel', 'age', 'refund'],
-    response: `Important Things to Know:\n\n• Book at least 1 day in advance\n• Cancellations need 12 hours notice\n• No outside food or drinks\n• Fridays & Saturdays: 2-hour max\n• All bookings require our approval\n\nWe want everyone to have a great time!`
+    response: `Important Things to Know:\n\n• Same-day reservations welcome!\n• Cancellations need 12 hours notice\n• No outside food or drinks\n• Fridays & Saturdays: 2-hour max\n• All bookings require our approval\n\nWe want everyone to have a great time!`
   },
   rooms: {
     keywords: ['room', 'capacity', 'size', 'space', 'people', 'group', 'fit', 'accommodate'],

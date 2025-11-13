@@ -66,7 +66,10 @@ export default function Home() {
           <div className="text-center mb-16 lg:mb-20 xl:mb-24">
             <h2 className="text-3xl lg:text-4xl xl:text-5xl font-serif font-light mb-8 lg:mb-12 text-glow">Pricing</h2>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 xl:gap-12">
-              <div className="card text-center hover:transform hover:scale-105 hover:border-yellow-500/50 hover:shadow-2xl hover:shadow-yellow-500/20 transition-all duration-300 h-full flex flex-col items-center justify-center py-8 lg:py-10 xl:py-12">
+              <Link 
+                href="/reserve"
+                className="card text-center hover:transform hover:scale-105 hover:border-yellow-500/50 hover:shadow-2xl hover:shadow-yellow-500/20 transition-all duration-300 h-full flex flex-col items-center justify-center py-8 lg:py-10 xl:py-12 cursor-pointer"
+              >
                 <div className="text-5xl lg:text-6xl mb-6 lg:mb-8">🎵</div>
                 <h3 className="text-2xl lg:text-3xl xl:text-4xl font-serif mb-4 lg:mb-6">Small Rooms</h3>
                 <div className="text-4xl lg:text-5xl xl:text-6xl font-light mb-4 lg:mb-6 text-yellow-500">
@@ -75,8 +78,12 @@ export default function Home() {
                 </div>
                 <p className="text-base lg:text-lg xl:text-xl text-white/70 mb-2 lg:mb-3">Perfect for groups of 1-8 people</p>
                 <p className="text-sm lg:text-base xl:text-lg text-white/50">3 rooms available per hour</p>
-              </div>
-              <div className="card text-center hover:transform hover:scale-105 hover:border-yellow-500/50 hover:shadow-2xl hover:shadow-yellow-500/20 transition-all duration-300 h-full flex flex-col items-center justify-center py-8 lg:py-10 xl:py-12">
+                <p className="text-sm lg:text-base xl:text-lg text-yellow-400 mt-4 lg:mt-6">Click to Reserve →</p>
+              </Link>
+              <Link 
+                href="/reserve"
+                className="card text-center hover:transform hover:scale-105 hover:border-yellow-500/50 hover:shadow-2xl hover:shadow-yellow-500/20 transition-all duration-300 h-full flex flex-col items-center justify-center py-8 lg:py-10 xl:py-12 cursor-pointer"
+              >
                 <div className="text-5xl lg:text-6xl mb-6 lg:mb-8">🎶</div>
                 <h3 className="text-2xl lg:text-3xl xl:text-4xl font-serif mb-4 lg:mb-6">Large Room</h3>
                 <div className="text-4xl lg:text-5xl xl:text-6xl font-light mb-4 lg:mb-6 text-yellow-500">
@@ -85,7 +92,8 @@ export default function Home() {
                 </div>
                 <p className="text-base lg:text-lg xl:text-xl text-white/70 mb-2 lg:mb-3">Ideal for groups of 9-15 people</p>
                 <p className="text-sm lg:text-base xl:text-lg text-white/50">1 room available per hour</p>
-              </div>
+                <p className="text-sm lg:text-base xl:text-lg text-yellow-400 mt-4 lg:mt-6">Click to Reserve →</p>
+              </Link>
             </div>
           </div>
 
@@ -98,7 +106,7 @@ export default function Home() {
               Call us at <span className="font-mono text-yellow-500">(612) 331-1260</span>
             </p>
             <p className="text-base lg:text-lg xl:text-xl text-white/50">
-              📞 Same-day bookings available by phone only
+              🎉 Same-day reservations now available online!
             </p>
           </div>
         </div>

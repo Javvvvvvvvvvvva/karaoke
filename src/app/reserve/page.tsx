@@ -184,9 +184,9 @@ export default function ReservePage() {
       <div className="mt-auto bg-black/20 backdrop-blur-sm border-t border-white/10">
         <div className="flex justify-center items-center w-full px-4 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-6">
           <div className="text-center w-full max-w-5xl">
-            <h3 className="text-lg sm:text-xl lg:text-2xl xl:text-3xl font-semibold text-white mb-2 lg:mb-3 text-center">Important Notice</h3>
+            <h3 className="text-lg sm:text-xl lg:text-2xl xl:text-3xl font-semibold text-white mb-2 lg:mb-3 text-center">Need Help?</h3>
             <p className="text-sm sm:text-base lg:text-lg xl:text-xl text-gray-200 leading-relaxed text-center mx-auto">
-              Same-day and next-day bookings are only accepted by phone. Please call <span className="text-yellow-500 font-mono">(612) 331-1260</span> for immediate reservations.
+              Questions about your reservation? Call us at <span className="text-yellow-500 font-mono">(612) 331-1260</span> - we're here to help!
             </p>
           </div>
         </div>
