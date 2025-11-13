@@ -209,7 +209,7 @@ export async function sendNewReservationNotification(props: NewReservationEmailP
     ` : ''}
 
     <div class="button-container">
-      <a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://your-admin-url.vercel.app'}/admin/dashboard" class="button">
+      <a href="https://karaoke-admin-dashboard.vercel.app/" class="button">
         View in Admin Dashboard →
       </a>
     </div>
