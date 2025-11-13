@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Initialize Resend with API key or dummy key for build time
+const resend = new Resend(process.env.RESEND_API_KEY || 'dummy_key_for_build');
 
 interface NewReservationEmailProps {
   reservationId: string;
@@ -32,10 +33,16 @@ export async function sendNewReservationNotification(props: NewReservationEmailP
   } = props;
 
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
+  const apiKey = process.env.RESEND_API_KEY;
 
   if (!adminEmail) {
     console.error('ADMIN_NOTIFICATION_EMAIL is not configured');
     return { success: false, error: 'Admin email not configured' };
+  }
+
+  if (!apiKey || apiKey === 'dummy_key_for_build') {
+    console.error('RESEND_API_KEY is not configured');
+    return { success: false, error: 'Email API key not configured' };
   }
 
   try {
