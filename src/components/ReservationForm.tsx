@@ -246,39 +246,81 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
   // 선택한 시작 시간으로부터 예약 가능한 최대 duration 계산
   const calculateMaxDuration = (startTime: string): number => {
-    if (!startTime || busyTimes.length === 0) {
-      // busy 없으면 기본 최대값
-      const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
-      return [5, 6].includes(dayOfWeek) ? 2 : 5; // 금/토 2시간, 평일 5시간
-    }
+    if (!startTime) return 0;
     
     const [hour, minute] = startTime.split(':').map(Number);
     const startMinutes = hour * 60 + minute;
     
-    // 다음 busy 슬롯까지의 시간 찾기
-    let maxAvailableMinutes = 300; // 기본 5시간 (300분)
+    // 요일별 마감 시간 설정
+    const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
+    let closingHour = 23; // 기본값
+    let closingMinute = 0;
     
-    busyTimes.forEach((busy) => {
-      const [busyHour, busyMinute] = busy.startTime.split(':').map(Number);
-      const busyStartMinutes = busyHour * 60 + busyMinute;
-      
-      // 시작 시간 이후의 busy 슬롯만 고려
-      if (busyStartMinutes > startMinutes) {
-        const availableMinutes = busyStartMinutes - startMinutes;
-        maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
+    if ([1, 2, 3].includes(dayOfWeek)) {
+      // 월~수: 8시까지 (20:00)
+      closingHour = 20;
+      closingMinute = 0;
+    } else if (dayOfWeek === 4) {
+      // 목요일: 11시까지 (23:00)
+      closingHour = 23;
+      closingMinute = 0;
+    } else if ([5, 6].includes(dayOfWeek)) {
+      // 금/토: 1시까지 (다음날 01:00) - 2시간 제한 적용
+      closingHour = 1;
+      closingMinute = 0;
+    } else if (dayOfWeek === 0) {
+      // 일요일: 11시까지 (23:00)
+      closingHour = 23;
+      closingMinute = 0;
+    }
+    
+    // 마감 시간까지의 시간 계산
+    let closingMinutes = closingHour * 60 + closingMinute;
+    
+    // 금/토의 경우 자정을 넘어가므로 처리
+    if ([5, 6].includes(dayOfWeek) && closingHour < 12) {
+      // 시작 시간이 자정 이전이면 마감 시간을 다음날로 계산
+      if (startMinutes >= 11 * 60) { // 11:00 이후 시작 (같은 날)
+        closingMinutes += 24 * 60; // 다음날 01:00
       }
-    });
+      // 자정 이후 시작하는 경우는 generateTimeSlots에서 23:30까지만 제공하므로 고려하지 않음
+    }
+    
+    // 시작 시간부터 마감 시간까지의 시간 계산
+    let maxAvailableMinutes = closingMinutes - startMinutes;
+    
+    // 음수가 나오면 0으로 설정 (이미 마감 시간이 지난 경우)
+    // 단, 금/토의 경우 자정을 넘어가므로 음수 체크 제외
+    if (!([5, 6].includes(dayOfWeek) && closingHour < 12 && startMinutes >= 11 * 60)) {
+      if (maxAvailableMinutes < 0) {
+        maxAvailableMinutes = 0;
+      }
+    }
+    
+    // busy 시간 고려
+    if (busyTimes.length > 0) {
+      busyTimes.forEach((busy) => {
+        const [busyHour, busyMinute] = busy.startTime.split(':').map(Number);
+        const busyStartMinutes = busyHour * 60 + busyMinute;
+        
+        // 시작 시간 이후의 busy 슬롯만 고려
+        if (busyStartMinutes > startMinutes) {
+          const availableMinutes = busyStartMinutes - startMinutes;
+          maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
+        }
+      });
+    }
     
     // 시간으로 변환
     const maxHours = maxAvailableMinutes / 60;
     
     // 금/토는 2시간 제한
-    const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
     if ([5, 6].includes(dayOfWeek)) {
       return Math.min(maxHours, 2);
     }
     
-    return Math.min(maxHours, 5); // 최대 5시간
+    // 최대 5시간 제한 (다른 요일)
+    return Math.min(maxHours, 5);
   };
 
   // 가능한 duration 옵션 생성
