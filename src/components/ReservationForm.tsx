@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import toast from 'react-hot-toast';
 import { format, addDays, addMonths, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isBefore, parseISO, isAfter, isEqual } from 'date-fns';
 
 const reservationSchema = z.object({
@@ -37,6 +38,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const [selectedRoom, setSelectedRoom] = useState<'small' | 'large' | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [busyTimes, setBusyTimes] = useState<Array<{ startTime: string; endTime: string }>>([]);
+  const [roomAvailability, setRoomAvailability] = useState<Record<string, Array<{ startTime: string; endTime: string }>> | null>(null);
   const [loadingBusyTimes, setLoadingBusyTimes] = useState(false);
 
   const {
@@ -146,6 +148,14 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
           console.log('📅 No busy slots found (empty array or no data) ✅');
           setBusyTimes([]);
         }
+        
+        // 각 방의 개별 사용 가능 시간 저장 (small 방인 경우만)
+        if (data.roomAvailability) {
+          console.log('📦 Room availability:', data.roomAvailability);
+          setRoomAvailability(data.roomAvailability);
+        } else {
+          setRoomAvailability(null);
+        }
       } catch (error) {
         console.error('❌ Error fetching busy times:', error);
         setBusyTimes([]);
@@ -236,12 +246,16 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     const [hours, minutes] = startTime.split(':').map(Number);
     const durationMinutes = parseFloat(duration) * 60;
     
-    const startDate = new Date();
-    startDate.setHours(hours, minutes, 0, 0);
+    // 시작 시간을 분 단위로 변환
+    const startTotalMinutes = hours * 60 + minutes;
+    const endTotalMinutes = startTotalMinutes + durationMinutes;
     
-    const endDate = new Date(startDate.getTime() + durationMinutes * 60000);
+    // 24시간(1440분)을 넘어가면 다음날로 처리
+    const endMinutes = endTotalMinutes % (24 * 60);
+    const endHours = Math.floor(endMinutes / 60);
+    const endMins = endMinutes % 60;
     
-    return `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`;
+    return `${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}`;
   };
 
   // 선택한 시작 시간으로부터 예약 가능한 최대 duration 계산
@@ -297,18 +311,67 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       }
     }
     
-    // busy 시간 고려
-    if (busyTimes.length > 0) {
-      busyTimes.forEach((busy) => {
-        const [busyHour, busyMinute] = busy.startTime.split(':').map(Number);
-        const busyStartMinutes = busyHour * 60 + busyMinute;
+    // Small 방인 경우: 각 방의 개별 사용 가능 시간을 확인
+    if (selectedRoom === 'small' && roomAvailability) {
+      let maxRoomDuration = 0;
+      
+      // 각 방(small 1, 2, 3)의 사용 가능 시간 확인
+      ['small1', 'small2', 'small3'].forEach((roomId) => {
+        const availableSlots = roomAvailability[roomId] || [];
         
-        // 시작 시간 이후의 busy 슬롯만 고려
-        if (busyStartMinutes > startMinutes) {
-          const availableMinutes = busyStartMinutes - startMinutes;
-          maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
-        }
+        // 시작 시간이 포함된 사용 가능 구간 찾기
+        availableSlots.forEach((slot) => {
+          const [slotStartHour, slotStartMinute] = slot.startTime.split(':').map(Number);
+          const [slotEndHour, slotEndMinute] = slot.endTime.split(':').map(Number);
+          let slotStartMinutes = slotStartHour * 60 + slotStartMinute;
+          let slotEndMinutes = slotEndHour * 60 + slotEndMinute;
+          
+          // 자정을 넘어가는 경우 처리
+          if (slotEndMinutes < slotStartMinutes) {
+            slotEndMinutes += 24 * 60;
+          }
+          // 시작 시간도 자정 넘어가는 경우 처리
+          if (slotStartHour < 6 && startMinutes >= 11 * 60) {
+            slotStartMinutes += 24 * 60;
+          }
+          if (slotEndHour < 6 && startMinutes >= 11 * 60) {
+            slotEndMinutes += 24 * 60;
+          }
+          
+          // 시작 시간이 이 구간 안에 있는지 확인
+          if (startMinutes >= slotStartMinutes && startMinutes < slotEndMinutes) {
+            // 이 방에서 사용 가능한 시간 계산
+            const availableMinutes = slotEndMinutes - startMinutes;
+            const availableHours = availableMinutes / 60;
+            maxRoomDuration = Math.max(maxRoomDuration, availableHours);
+          }
+        });
       });
+      
+      // 각 방의 최대 사용 가능 시간과 마감 시간 중 작은 값 사용
+      if (maxRoomDuration > 0) {
+        maxAvailableMinutes = Math.min(maxAvailableMinutes, maxRoomDuration * 60);
+      } else {
+        // 모든 방이 사용 중이면 0
+        maxAvailableMinutes = 0;
+      }
+    } else {
+      // Large 방이거나 roomAvailability가 없는 경우: 기존 로직 사용
+      // busy 시간 고려 (구글 캘린더/DB 기준으로 방 타입이 꽉 찬 구간까지의 남은 시간만 허용)
+      if (busyTimes.length > 0) {
+        busyTimes.forEach((busy) => {
+          const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
+          const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
+          const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
+          const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
+          
+          // 시작 시간 이후에 처음 만나는 "꽉 찬" 구간의 시작 시각까지만 사용
+          if (busyStartMinutes > startMinutes) {
+            const availableMinutes = busyStartMinutes - startMinutes;
+            maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
+          }
+        });
+      }
     }
     
     // 시간으로 변환
@@ -354,7 +417,9 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         const dayOfWeek = selectedDateObj.getDay();
         
         if ([5, 6].includes(dayOfWeek) && parseFloat(duration) > 2) {
-          alert('Friday and Saturday reservations are limited to a maximum of 2 hours.');
+          toast.error('Friday and Saturday reservations are limited to a maximum of 2 hours.', {
+            duration: 4000,
+          });
           setValue('duration', '');
           setValue('endTime', '');
           return;
@@ -571,8 +636,8 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               <button
                 type="button"
                 onClick={nextStep}
+                disabled={!selectedDate || isSubmitting}
                 className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 sm:px-10 lg:px-14 xl:px-16 py-3 sm:py-3.5 lg:py-4 xl:py-5 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl xl:text-2xl disabled:opacity-50 disabled:cursor-not-allowed shadow-2xl hover:shadow-yellow-500/20 transform hover:scale-105"
-                disabled={!selectedDate}
               >
                 Next
               </button>
@@ -626,10 +691,17 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 const dayOfWeek = selectedDateObj.getDay();
                 if ([5, 6].includes(dayOfWeek)) {
                   return (
-                    <div className="mb-4 sm:mb-6 lg:mb-8 p-3 sm:p-4 lg:p-5 bg-yellow-900/20 border border-yellow-500/30 rounded">
-                      <p className="text-yellow-300 text-sm sm:text-base lg:text-lg">
-                        ⚠️ Friday and Saturday reservations are limited to maximum 2 hours.
-                      </p>
+                    <div className="mb-4 sm:mb-6 lg:mb-8 space-y-2">
+                      <div className="p-3 sm:p-4 lg:p-5 bg-yellow-900/20 border border-yellow-500/30 rounded">
+                        <p className="text-yellow-300 text-sm sm:text-base lg:text-lg">
+                          ⚠️ Friday and Saturday reservations are limited to maximum 2 hours.
+                        </p>
+                      </div>
+                      <div className="p-3 sm:p-4 lg:p-5 bg-blue-900/20 border border-blue-500/30 rounded">
+                        <p className="text-blue-300 text-sm sm:text-base lg:text-lg">
+                          ℹ️ Friday & Saturday hours: 11:00 AM - 1:00 AM (next day). Time slots start from 11:00 AM.
+                        </p>
+                      </div>
                     </div>
                   );
                 }
@@ -721,8 +793,8 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               <button
                 type="button"
                 onClick={nextStep}
+                disabled={!selectedRoom || isSubmitting}
                 className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!selectedRoom}
               >
                 Next
               </button>
@@ -823,6 +895,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               <button
                 type="button"
                 onClick={nextStep}
+                disabled={isSubmitting}
                 className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Next
@@ -839,14 +912,67 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             {/* Reservation Summary */}
             <div className="bg-black/30 border border-white/20 rounded-lg p-4 sm:p-6 lg:p-8 mb-6 sm:mb-8 lg:mb-10">
               <h3 className="font-medium text-lg sm:text-xl lg:text-2xl mb-4 sm:mb-6">Reservation Summary</h3>
-              <div className="space-y-3 sm:space-y-4 text-sm sm:text-base lg:text-lg">
-                <div>Date: {selectedDate && format(parseISO(selectedDate), 'EEEE, MMMM dd, yyyy')}</div>
-                <div>Time: {watch('startTime')} - {watch('endTime')} ({watch('duration')} {watch('duration') === '1' ? 'hour' : 'hours'})</div>
-                <div>Room: {selectedRoom === 'small' ? 'Small Room' : 'Large Room'}</div>
-                <div>Guests: {watch('guests')}</div>
-                <div>Name: {watch('name')}</div>
-                <div>Phone: {watch('phone')}</div>
+              
+              {/* 예약 정보 */}
+              <div className="space-y-3 sm:space-y-4 text-sm sm:text-base lg:text-lg mb-6 sm:mb-8">
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Date:</span>
+                  <span className="font-medium">{selectedDate && format(parseISO(selectedDate), 'EEEE, MMMM dd, yyyy')}</span>
+                </div>
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Time:</span>
+                  <span className="font-medium">{watch('startTime')} - {watch('endTime')}</span>
+                </div>
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Duration:</span>
+                  <span className="font-medium">{watch('duration')} {watch('duration') === '1' ? 'hour' : 'hours'}</span>
+                </div>
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Room:</span>
+                  <span className="font-medium">{selectedRoom === 'small' ? 'Small Room' : 'Large Room'}</span>
+                </div>
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Guests:</span>
+                  <span className="font-medium">{watch('guests')} {watch('guests') === 1 ? 'guest' : 'guests'}</span>
+                </div>
+                <div className="flex justify-between items-center pb-3 border-b border-white/10">
+                  <span className="text-white/70">Name:</span>
+                  <span className="font-medium">{watch('name')}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-white/70">Phone:</span>
+                  <span className="font-medium">{watch('phone')}</span>
+                </div>
               </div>
+
+              {/* 총 금액 계산 및 표시 */}
+              {watch('duration') && selectedRoom && (() => {
+                const duration = parseFloat(watch('duration') || '0');
+                const pricePerHour = selectedRoom === 'small' ? 37 : 47;
+                const totalPrice = duration * pricePerHour;
+                
+                return (
+                  <div className="bg-gradient-to-r from-yellow-500/20 to-yellow-600/20 border border-yellow-500/30 rounded-lg p-4 sm:p-5 lg:p-6">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-sm sm:text-base lg:text-lg text-white/80">Price per hour:</span>
+                      <span className="text-sm sm:text-base lg:text-lg font-medium">${pricePerHour}/hour</span>
+                    </div>
+                    <div className="flex justify-between items-center mb-3 pb-3 border-b border-yellow-500/20">
+                      <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
+                      <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-base sm:text-lg lg:text-xl font-semibold">Total Amount:</span>
+                      <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-yellow-500">
+                        ${totalPrice.toFixed(2)} +tax
+                      </span>
+                    </div>
+                    <div className="mt-2 text-xs sm:text-sm text-white/60 text-right">
+                      {duration} {duration === 1 ? 'hour' : 'hours'} × ${pricePerHour}/hour
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Terms and Conditions */}
@@ -890,9 +1016,10 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               </button>
               <button
                 type="submit"
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+                disabled={isSubmitting}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Submit Reservation
+                {isSubmitting ? 'Submitting...' : 'Submit Reservation'}
               </button>
             </div>
           </div>
