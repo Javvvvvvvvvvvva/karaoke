@@ -32,6 +32,8 @@ export async function GET(request: NextRequest) {
     // ===============================
     let mergedBusySlots: Array<{ startTime: string; endTime: string }> = [];
     let roomOccupancy: Record<string, Record<string, boolean>> = {};
+    // Small 방의 경우 pending 예약 개수를 시간대별로 추적
+    let pendingCounts: Record<string, number> = {};
 
     if (roomType) {
       const maxCapacity = roomType === 'small' ? 3 : 1;
@@ -53,6 +55,8 @@ export async function GET(request: NextRequest) {
             roomNumberMap[room.id] = parseInt(match[1], 10);
           }
         });
+        console.log(`📊 Room number map for ${roomType}:`, JSON.stringify(roomNumberMap, null, 2));
+        console.log(`📊 Rooms list:`, rooms.map((r: any) => ({ id: r.id, name: r.name })));
       }
 
       if (rooms && rooms.length > 0) {
@@ -118,12 +122,51 @@ export async function GET(request: NextRequest) {
           if (res.room_id && roomNumberMap[res.room_id]) {
             // Approved 예약: room_id로 방 번호 확인
             roomIdentifier = `small${roomNumberMap[res.room_id]}`;
-          } else if (roomType === 'small') {
-            // Pending 예약: 방 번호를 알 수 없으므로 모든 small 방에 표시하지 않음
-            // (실제로는 어떤 방이든 될 수 있지만, 보수적으로 처리)
+          } else if (roomType === 'small' && res.status === 'pending') {
+            // Pending 예약: 방 번호를 알 수 없으므로 별도로 카운트
             roomIdentifier = 'small_unknown';
+          } else if (roomType === 'small') {
+            // 기타 경우 (room_id가 없는 approved 예약 등)
+            roomIdentifier = 'small_unknown';
+            console.log(`⚠️ Small room reservation has room_id but not in roomNumberMap:`, {
+              reservation_id: res.id || 'unknown',
+              room_id: res.room_id,
+              status: res.status,
+              roomNumberMap: roomNumberMap,
+              room_name: res.rooms?.name
+            });
           } else {
             roomIdentifier = 'large';
+          }
+          
+          // 14:30 시간대 예약 디버깅 (Large 방)
+          if (roomType === 'large' && (shInit === 14 || shInit === 13 || shInit === 15 || (shInit === 14 && smInit >= 30) || (eh === 15 && em === 0))) {
+            console.log(`🔍 [Large Room] Reservation in 13:30-15:30 range:`, {
+              start_time: res.start_time,
+              end_time: res.end_time,
+              start_chicago: `${shInit}:${smInit}`,
+              end_chicago: `${eh}:${em}`,
+              room_id: res.room_id,
+              roomIdentifier,
+              status: res.status,
+              requested_room_type: res.requested_room_type,
+              room_name: res.rooms?.name
+            });
+          }
+          
+          // 20:00-22:00 시간대 예약 디버깅
+          if (shInit === 20 || (shInit === 19 && smInit >= 30) || (eh === 22 && em === 0)) {
+            console.log(`🔍 Reservation in 20:00-22:00 range:`, {
+              start_time: res.start_time,
+              end_time: res.end_time,
+              start_chicago: `${shInit}:${smInit}`,
+              end_chicago: `${eh}:${em}`,
+              room_id: res.room_id,
+              roomIdentifier,
+              roomNumberMap_entry: res.room_id ? roomNumberMap[res.room_id] : 'none',
+              status: res.status,
+              room_name: res.rooms?.name
+            });
           }
 
           let currentMinutes = sh * 60 + sm;
@@ -142,9 +185,12 @@ export async function GET(request: NextRequest) {
             // 해당 방이 해당 시간대에 사용 중임을 표시
             if (roomIdentifier !== 'small_unknown') {
               roomOccupancy[key][roomIdentifier] = true;
-            } else {
-              // Unknown인 경우, 모든 small 방에 표시하지 않고 나중에 처리
-              // (Google Calendar에서 방 번호를 확인할 수 있을 수 있음)
+            } else if (roomType === 'small' && res.status === 'pending') {
+              // Small 방의 pending 예약: 시간대별로 카운트
+              if (!pendingCounts[key]) {
+                pendingCounts[key] = 0;
+              }
+              pendingCounts[key]++;
             }
 
             currentMinutes += 30;
@@ -182,6 +228,19 @@ export async function GET(request: NextRequest) {
           } else {
             roomIdentifier = 'large';
           }
+          
+          // 14:30 시간대 Google Calendar 이벤트 디버깅 (Large 방)
+          if (roomType === 'large' && (shInit === 14 || shInit === 13 || shInit === 15 || (shInit === 14 && smInit >= 30) || (eh === 15 && em === 0))) {
+            console.log(`🔍 [Large Room] Google Calendar event in 13:30-15:30 range:`, {
+              event_start: event.start,
+              event_end: event.end,
+              start_chicago: `${shInit}:${smInit}`,
+              end_chicago: `${eh}:${em}`,
+              roomIdentifier,
+              event_summary: event.summary || 'N/A',
+              event_description: event.description || 'N/A',
+            });
+          }
 
           let currentMinutes = sh * 60 + sm;
           while (currentMinutes < endTotalMinutes) {
@@ -215,15 +274,50 @@ export async function GET(request: NextRequest) {
             const occupiedCount = (occupied.small1 ? 1 : 0) + 
                                  (occupied.small2 ? 1 : 0) + 
                                  (occupied.small3 ? 1 : 0);
-            counts[timeKey] = occupiedCount;
+            // Pending 예약 개수 추가
+            const pendingCount = pendingCounts[timeKey] || 0;
+            counts[timeKey] = occupiedCount + pendingCount;
           } else {
             // Large 방: 1개 방 사용 중인지 확인
             counts[timeKey] = occupied.large ? 1 : 0;
+            
+            // 14:30 시간대 디버깅
+            if (timeKey === '14:30' || timeKey === '14:00' || timeKey === '15:00') {
+              console.log(`🔍 [Large Room] Time ${timeKey} occupancy check:`, {
+                occupied_large: occupied.large,
+                counts: counts[timeKey],
+                full_occupied: occupied,
+                roomOccupancy_full: roomOccupancy[timeKey],
+              });
+            }
+          }
+        });
+        
+        // Pending 예약이 있지만 roomOccupancy에 없는 시간대도 처리
+        Object.keys(pendingCounts).forEach((timeKey) => {
+          if (!counts[timeKey]) {
+            if (roomType === 'small') {
+              counts[timeKey] = pendingCounts[timeKey];
+            }
           }
         });
 
-        console.log(`📊 Combined room occupancy for ${roomType} room:`, roomOccupancy);
-        console.log(`📊 Combined counts for ${roomType} room:`, counts);
+        console.log(`📊 Combined room occupancy for ${roomType} room:`, JSON.stringify(roomOccupancy, null, 2));
+        console.log(`📊 Pending counts:`, JSON.stringify(pendingCounts, null, 2));
+        console.log(`📊 Combined counts for ${roomType} room:`, JSON.stringify(counts, null, 2));
+        
+        // 20:00-22:00 시간대 상세 로그
+        if (roomType === 'small') {
+          ['20:00', '20:30', '21:00', '21:30', '22:00'].forEach((timeKey) => {
+            const occupied = roomOccupancy[timeKey] || {};
+            const pendingCount = pendingCounts[timeKey] || 0;
+            const occupiedCount = (occupied.small1 ? 1 : 0) + 
+                                 (occupied.small2 ? 1 : 0) + 
+                                 (occupied.small3 ? 1 : 0);
+            const totalCount = occupiedCount + pendingCount;
+            console.log(`  🔍 Time ${timeKey}: small1=${occupied.small1 ? 'Y' : 'N'}, small2=${occupied.small2 ? 'Y' : 'N'}, small3=${occupied.small3 ? 'Y' : 'N'}, pending=${pendingCount}, total=${totalCount}`);
+          });
+        }
 
         // counts가 용량을 초과/충족하는 구간을 busy로 변환
         // Small 방: 3개 모두 사용 중인 시간대만 busy
@@ -247,7 +341,18 @@ export async function GET(request: NextRequest) {
         
         sortedTimeKeys.forEach((t) => {
           const c = counts[t] || 0;
-          console.log(`  📊 Slot ${t}: ${c}/${maxCapacity}`);
+          
+          // 14:30 시간대 상세 로그
+          if (t === '14:30' || t === '14:00' || t === '15:00' || (roomType === 'large' && ['13:30', '14:00', '14:30', '15:00', '15:30'].includes(t))) {
+            console.log(`  🔍 [${roomType}] Detailed slot ${t}:`, {
+              count: c,
+              maxCapacity,
+              isBusy: c >= maxCapacity,
+              occupied_at_time: roomOccupancy[t],
+            });
+          } else {
+            console.log(`  📊 Slot ${t}: ${c}/${maxCapacity}`);
+          }
           
           // 이전 슬롯과 연속되는지 확인 (30분 차이인지)
           const isConsecutive = (() => {
@@ -323,8 +428,8 @@ export async function GET(request: NextRequest) {
           let endHour = 24;
           
           if ([1, 2, 3].includes(dayOfWeek)) {
-            // 월~수: 11am-8pm
-            endHour = 20;
+            // 월~수: 11am-9pm
+            endHour = 21;
           } else if (dayOfWeek === 4) {
             // 목요일: 11am-11pm
             endHour = 23;
@@ -376,7 +481,31 @@ export async function GET(request: NextRequest) {
           const occupied = roomOccupancy[timeKey] || {};
           const isOccupied = occupied[roomId] === true;
           
-          if (!isOccupied) {
+          // Pending 예약이 있으면 해당 방도 사용 불가능한 것으로 간주
+          // Small 방의 경우: (occupiedCount + pendingCount) >= 3이면 모든 방이 사용 중
+          // 개별 방의 경우: 해당 방이 직접 사용 중이거나, pending 예약으로 인해 모든 방이 사용 중이면 사용 불가능
+          const pendingCount = pendingCounts[timeKey] || 0;
+          const occupiedCount = (occupied.small1 ? 1 : 0) + 
+                               (occupied.small2 ? 1 : 0) + 
+                               (occupied.small3 ? 1 : 0);
+          const totalReserved = occupiedCount + pendingCount;
+          
+          // 14:30 시간대 디버깅
+          if (timeKey === '14:30' || timeKey === '14:00') {
+            console.log(`🔍 [${roomId}] Time ${timeKey} availability check:`, {
+              isOccupied,
+              occupied,
+              pendingCount,
+              occupiedCount,
+              totalReserved,
+              roomOccupancy_full: roomOccupancy[timeKey],
+            });
+          }
+          
+          // 해당 방이 직접 사용 중이거나, 모든 방이 사용 중이면 사용 불가능
+          const isUnavailable = isOccupied || totalReserved >= 3;
+          
+          if (!isUnavailable) {
             // 사용 가능한 시간대
             if (!availableStart) {
               availableStart = timeKey;
@@ -412,6 +541,9 @@ export async function GET(request: NextRequest) {
             });
           }
         });
+        
+        // 각 방의 최종 사용 가능 시간 디버깅
+        console.log(`📊 [${roomId}] Final available slots:`, roomAvailability![roomId]);
       });
     }
 
