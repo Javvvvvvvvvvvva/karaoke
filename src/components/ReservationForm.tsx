@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
+import Image from 'next/image';
 import { format, addDays, addMonths, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isBefore, parseISO, isAfter, isEqual } from 'date-fns';
 
 const reservationSchema = z.object({
@@ -23,6 +24,8 @@ const reservationSchema = z.object({
   notes: z.string().optional(),
   termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
   selectedRoom: z.enum(['small','large']),
+  paymentMethod: z.enum(['venmo', 'zelle'], { message: 'Please select a payment method' }),
+  depositNoticeAgreed: z.boolean().refine(val => val === true, 'You must acknowledge the deposit payment notice'),
 });
 
 export type ReservationForm = z.infer<typeof reservationSchema>;
@@ -37,9 +40,11 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedRoom, setSelectedRoom] = useState<'small' | 'large' | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'venmo' | 'zelle' | null>(null);
   const [busyTimes, setBusyTimes] = useState<Array<{ startTime: string; endTime: string }>>([]);
   const [roomAvailability, setRoomAvailability] = useState<Record<string, Array<{ startTime: string; endTime: string }>> | null>(null);
   const [loadingBusyTimes, setLoadingBusyTimes] = useState(false);
+  const [blockedDates, setBlockedDates] = useState<string[]>([]);
 
   const {
     register,
@@ -58,6 +63,22 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
   const watchedDate = watch('date');
   const watchedGuests = watch('guests');
+
+  // Fetch blocked dates on component mount
+  useEffect(() => {
+    const fetchBlockedDates = async () => {
+      try {
+        const response = await fetch('/api/blocked-dates');
+        const data = await response.json();
+        if (data.blockedDates) {
+          setBlockedDates(data.blockedDates.map((bd: { date: string }) => bd.date));
+        }
+      } catch (error) {
+        console.error('Error fetching blocked dates:', error);
+      }
+    };
+    fetchBlockedDates();
+  }, []);
 
   // Generate calendar dates (based on Chicago time)
   const getChicagoToday = () => {
@@ -84,7 +105,18 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   };
 
   const isDateAvailable = (date: Date) => {
-    return !isBefore(date, minDate);
+    // Check if date is before minimum date
+    if (isBefore(date, minDate)) {
+      return false;
+    }
+    
+    // Check if date is blocked
+    const dateString = format(date, 'yyyy-MM-dd');
+    if (blockedDates.includes(dateString)) {
+      return false;
+    }
+    
+    return true;
   };
 
   const handleDateSelect = (date: Date) => {
@@ -206,7 +238,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     
     const slots = [];
     
-    // Monday-Wednesday: 11am-8pm
+    // Monday-Wednesday: 11am-8pm (20:00 마감, 19:30 시작 예약 허용)
     if ([1, 2, 3].includes(dayOfWeek)) {
       for (let hour = 11; hour < 20; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
@@ -501,15 +533,20 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       const dob = watch('dob') || '';
       isValid = name !== '' && phone !== '' && email !== '' && guests > 0 && dob !== '';
     } else if (currentStep === 4) {
-      // For step 4, validate checkboxes
+      // For step 4, validate payment method only
+      const paymentMethod = watch('paymentMethod');
+      isValid = !!paymentMethod;
+    } else if (currentStep === 5) {
+      // For step 5, validate checkboxes
       const termsAgreed = watch('termsAgreed');
-      isValid = termsAgreed;
+      const depositNoticeAgreed = watch('depositNoticeAgreed');
+      isValid = termsAgreed && depositNoticeAgreed;
     } else {
       // For other steps, validate the form
       isValid = await trigger();
     }
     
-    if (isValid && currentStep < 4) {
+    if (isValid && currentStep < 5) {
       setCurrentStep(currentStep + 1);
     }
   };
@@ -528,7 +565,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     <div className="w-full px-0">
       {/* Progress Steps */}
       <div className="flex justify-center mb-8 lg:mb-12 xl:mb-16">
-        {[1, 2, 3, 4].map((step) => (
+        {[1, 2, 3, 4, 5].map((step) => (
           <div key={step} className="flex items-center">
             <div
               className={`w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 xl:w-16 xl:h-16 rounded-full border-2 flex items-center justify-center text-base sm:text-lg lg:text-xl xl:text-2xl font-semibold ${
@@ -539,9 +576,9 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
             >
               {step}
             </div>
-            {step < 4 && (
+            {step < 5 && (
               <div
-                className={`w-16 sm:w-20 lg:w-24 xl:w-32 h-0.5 mx-2 sm:mx-3 lg:mx-4 xl:mx-6 rounded-full ${
+                className={`w-12 sm:w-16 lg:w-20 xl:w-24 h-0.5 mx-2 sm:mx-3 lg:mx-4 xl:mx-5 rounded-full ${
                   step < currentStep ? 'bg-white' : 'bg-white/30'
                 }`}
               />
@@ -598,6 +635,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 const isAvailable = isDateAvailable(date);
                 const isSelected = selectedDate === dateString;
                 const isCurrentMonth = isSameMonth(date, currentMonth);
+                const isBlocked = blockedDates.includes(dateString);
                 
                 return (
                   <button
@@ -605,19 +643,25 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                     type="button"
                     onClick={() => handleDateSelect(date)}
                     disabled={!isAvailable}
-                    className={`p-3 sm:p-4 lg:p-5 xl:p-6 rounded-lg text-center transition-all duration-200 min-h-[50px] sm:min-h-[60px] lg:min-h-[70px] xl:min-h-[80px] flex items-center justify-center ${
+                    className={`p-3 sm:p-4 lg:p-5 xl:p-6 rounded-lg text-center transition-all duration-200 min-h-[50px] sm:min-h-[60px] lg:min-h-[70px] xl:min-h-[80px] flex items-center justify-center relative ${
                       isSelected
                         ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-xl scale-105'
+                        : isBlocked && isCurrentMonth
+                        ? 'bg-red-900/50 text-red-300 cursor-not-allowed border border-red-500/50'
                         : isAvailable && isCurrentMonth
                         ? 'bg-gray-800 text-white hover:bg-gray-700 hover:scale-105 hover:shadow-lg'
                         : isCurrentMonth
                         ? 'bg-gray-900 text-gray-500 cursor-not-allowed'
                         : 'bg-transparent text-gray-600'
                     }`}
+                    title={isBlocked ? 'This date is blocked for reservations' : ''}
                   >
                     <div className="text-sm sm:text-base lg:text-lg xl:text-xl font-medium">
                       {format(date, 'd')}
                     </div>
+                    {isBlocked && (
+                      <div className="absolute top-1 right-1 text-red-500 text-xs">✕</div>
+                    )}
                   </button>
                 );
               })}
@@ -692,9 +736,9 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 if ([5, 6].includes(dayOfWeek)) {
                   return (
                     <div className="mb-4 sm:mb-6 lg:mb-8 space-y-2">
-                      <div className="p-3 sm:p-4 lg:p-5 bg-yellow-900/20 border border-yellow-500/30 rounded">
-                        <p className="text-yellow-300 text-sm sm:text-base lg:text-lg">
-                          ⚠️ Friday and Saturday reservations are limited to maximum 2 hours.
+                      <div className="p-3 sm:p-4 lg:p-5 bg-black/40 border border-white/20 rounded">
+                        <p className="text-white/80 text-sm sm:text-base lg:text-lg">
+                          Friday and Saturday reservations are limited to maximum 2 hours.
                         </p>
                       </div>
                       <div className="p-3 sm:p-4 lg:p-5 bg-blue-900/20 border border-blue-500/30 rounded">
@@ -904,10 +948,10 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
           </div>
         )}
 
-        {/* Step 4: Confirmation & Terms */}
+        {/* Step 4: Payment Method Selection */}
         {currentStep === 4 && (
           <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Confirm & Terms</h2>
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Payment Method</h2>
             
             {/* Reservation Summary */}
             <div className="bg-black/30 border border-white/20 rounded-lg p-4 sm:p-6 lg:p-8 mb-6 sm:mb-8 lg:mb-10">
@@ -945,45 +989,309 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 </div>
               </div>
 
-              {/* 총 금액 계산 및 표시 */}
+              {/* 예약금 및 총 금액 계산 및 표시 */}
               {watch('duration') && selectedRoom && (() => {
                 const duration = parseFloat(watch('duration') || '0');
                 const pricePerHour = selectedRoom === 'small' ? 37 : 47;
                 const totalPrice = duration * pricePerHour;
                 
+                // 예약금 계산 (시간당 세금 포함 금액)
+                // Large: $20 + 9.03% tax = $21.81 per hour
+                // Small: $10 + 9.03% tax = $10.90 per hour
+                const depositPerHourWithTax = selectedRoom === 'small' ? 10.90 : 21.81;
+                const depositAmount = depositPerHourWithTax * duration;
+                
                 return (
-                  <div className="bg-gradient-to-r from-yellow-500/20 to-yellow-600/20 border border-yellow-500/30 rounded-lg p-4 sm:p-5 lg:p-6">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm sm:text-base lg:text-lg text-white/80">Price per hour:</span>
-                      <span className="text-sm sm:text-base lg:text-lg font-medium">${pricePerHour}/hour</span>
+                  <div className="space-y-4">
+                    {/* 예약금 섹션 */}
+                    <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 shadow-lg">
+                      <div className="mb-4">
+                        <h4 className="text-base sm:text-lg lg:text-xl font-semibold text-white">Deposit Required</h4>
+                      </div>
+                      <div className="space-y-2 mb-4">
+                        <div className="flex justify-between items-center">
+                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Deposit per hour (includes 9.03% tax):</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium">${depositPerHourWithTax.toFixed(2)}/hour</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
+                        </div>
+                      </div>
+                      <div className="pt-4 border-t-2 border-white/20">
+                        <div className="flex justify-between items-center">
+                          <span className="text-base sm:text-lg lg:text-xl font-semibold text-white">Deposit Amount:</span>
+                          <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white">
+                            ${depositAmount.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="mt-3 bg-black/40 border border-white/20 rounded p-2">
+                          <p className="text-xs sm:text-sm text-white/80">
+                            This deposit must be paid within <strong>6 hours</strong> to secure your reservation. 
+                            Your reservation will be approved after we confirm the deposit payment.
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex justify-between items-center mb-3 pb-3 border-b border-yellow-500/20">
-                      <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
-                      <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-base sm:text-lg lg:text-xl font-semibold">Total Amount:</span>
-                      <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-yellow-500">
-                        ${totalPrice.toFixed(2)} +tax
-                      </span>
-                    </div>
-                    <div className="mt-2 text-xs sm:text-sm text-white/60 text-right">
-                      {duration} {duration === 1 ? 'hour' : 'hours'} × ${pricePerHour}/hour
+
+                    {/* 총 금액 섹션 */}
+                    <div className="bg-gradient-to-r from-yellow-500/20 to-yellow-600/20 border border-yellow-500/30 rounded-lg p-4 sm:p-5 lg:p-6">
+                      <h4 className="text-base sm:text-lg lg:text-xl font-semibold mb-4 text-yellow-300">Total Amount (Pay at Venue)</h4>
+                      <div className="space-y-2 mb-4">
+                        <div className="flex justify-between items-center">
+                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Price per hour:</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium">${pricePerHour}/hour</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
+                        </div>
+                        <div className="flex justify-between items-center pt-2 border-t border-yellow-500/20">
+                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Subtotal:</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium">${totalPrice.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-red-300">
+                          <span className="text-sm sm:text-base lg:text-lg">Deposit (already paid):</span>
+                          <span className="text-sm sm:text-base lg:text-lg font-medium line-through">-${depositAmount.toFixed(2)}</span>
+                        </div>
+                      </div>
+                      <div className="pt-4 border-t-2 border-yellow-500/40">
+                        <div className="flex justify-between items-center mb-2">
+                          <span className="text-base sm:text-lg lg:text-xl font-semibold text-white">Amount to Pay at Venue:</span>
+                          <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-yellow-400">
+                            ${(totalPrice - depositAmount).toFixed(2)} +tax
+                          </span>
+                        </div>
+                        <div className="bg-black/40 border border-white/20 rounded p-2 mt-3">
+                          <p className="text-xs sm:text-sm text-white/80">
+                            <strong>Note:</strong> You have already paid ${depositAmount.toFixed(2)} as deposit. 
+                            You only need to pay the remaining ${(totalPrice - depositAmount).toFixed(2)} at the venue.
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
               })()}
             </div>
 
+            {/* Payment Instructions */}
+            {watch('duration') && selectedRoom && (() => {
+              const duration = parseFloat(watch('duration') || '0');
+              // 예약금 계산 (시간당 세금 포함 금액)
+              const depositPerHourWithTax = selectedRoom === 'small' ? 10.90 : 21.81;
+              const depositAmount = depositPerHourWithTax * duration;
+              
+              return (
+                <div className="mb-6 sm:mb-8 lg:mb-10">
+                  <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Payment Instructions</h3>
+                  <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 mb-4 shadow-lg">
+                    <div className="mb-4">
+                      <p className="text-sm sm:text-base lg:text-lg text-white/90">
+                        Please send a deposit of <span className="font-bold text-white text-lg sm:text-xl">${depositAmount.toFixed(2)}</span> via Venmo or Zelle to secure your reservation.
+                      </p>
+                    </div>
+                    
+                    {/* Payment Method Selection */}
+                    <div className="mb-4">
+                      <label className="block text-sm sm:text-base lg:text-lg text-white/90 mb-3 font-semibold">
+                        Select payment method: <span className="text-red-400">*</span>
+                      </label>
+                      {errors.paymentMethod && (
+                        <p className="text-red-400 text-xs sm:text-sm mb-2">{errors.paymentMethod.message}</p>
+                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPaymentMethod('venmo');
+                            setValue('paymentMethod', 'venmo');
+                          }}
+                          className={`p-5 rounded-xl border-2 transition-all transform hover:scale-105 ${
+                            selectedPaymentMethod === 'venmo'
+                              ? 'border-white bg-white/10 shadow-lg'
+                              : 'border-white/20 bg-black/30 hover:border-white/40'
+                          }`}
+                        >
+                          <div className="flex flex-col items-center">
+                            <h4 className={`font-semibold text-lg ${
+                              selectedPaymentMethod === 'venmo' ? 'text-white' : 'text-white/70'
+                            }`}>Venmo</h4>
+                          </div>
+                        </button>
+                        
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPaymentMethod('zelle');
+                            setValue('paymentMethod', 'zelle');
+                          }}
+                          className={`p-5 rounded-xl border-2 transition-all transform hover:scale-105 ${
+                            selectedPaymentMethod === 'zelle'
+                              ? 'border-white bg-white/10 shadow-lg'
+                              : 'border-white/20 bg-black/30 hover:border-white/40'
+                          }`}
+                        >
+                          <div className="flex flex-col items-center">
+                            <h4 className={`font-semibold text-lg ${
+                              selectedPaymentMethod === 'zelle' ? 'text-white' : 'text-white/70'
+                            }`}>Zelle</h4>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                    
+                    {/* Venmo Payment Details */}
+                    {selectedPaymentMethod === 'venmo' && (
+                      <div className="bg-black/30 rounded-xl p-5 border-2 border-white/20 mb-4 shadow-lg animate-in fade-in duration-300">
+                        <div className="mb-4">
+                          <h4 className="font-semibold text-white text-xl">Venmo Payment</h4>
+                        </div>
+                        <div className="space-y-3 bg-black/20 rounded-lg p-4">
+                          <div>
+                            <p className="text-sm text-white/70 mb-2">Send to:</p>
+                            <a 
+                              href="https://account.venmo.com/u/koreamn" 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="text-xl font-mono text-white hover:text-white/80 underline block mb-2 transition-colors"
+                            >
+                              @koreamn
+                            </a>
+                            <p className="text-xs text-white/50">
+                              or visit: <a href="https://account.venmo.com/u/koreamn" target="_blank" rel="noopener noreferrer" className="text-white/70 hover:text-white underline">venmo.com/u/koreamn</a>
+                            </p>
+                          </div>
+                          <div className="pt-3 border-t border-white/10">
+                            <div className="bg-black/40 border border-white/20 rounded-lg p-3">
+                              <p className="text-xs text-white/80">
+                                <strong>Important:</strong> Include your name and reservation date ({selectedDate && format(parseISO(selectedDate), 'MMM dd, yyyy')}) in the payment note.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    
+                    {/* Zelle Payment Details */}
+                    {selectedPaymentMethod === 'zelle' && (
+                      <div className="bg-black/30 rounded-xl p-5 border-2 border-white/20 mb-4 shadow-lg animate-in fade-in duration-300">
+                        <div className="flex flex-col items-center">
+                          <div className="bg-white p-4 rounded-xl mb-3 shadow-lg">
+                            <Image 
+                              src="/zelle-qr.png?v=2" 
+                              alt="Zelle QR Code - Scan with your banking app to pay SUHYA LLC" 
+                              width={192}
+                              height={192}
+                              className="w-48 h-48 mx-auto"
+                              unoptimized
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    
+                    <div className="bg-black/40 border-2 border-white/20 rounded-lg p-3 mt-4 shadow-lg">
+                      <p className="text-xs sm:text-sm text-white/80">
+                        <strong>Important:</strong> You must send the deposit payment within <strong>6 hours</strong> of making your reservation. 
+                        Your reservation will remain pending until we confirm your deposit payment. 
+                        Reservations without payment within 6 hours will be automatically cancelled.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex flex-col sm:flex-row justify-between gap-4 sm:gap-6 lg:gap-8 mt-6 sm:mt-8 lg:mt-10">
+              <button
+                type="button"
+                onClick={prevStep}
+                className="bg-gradient-to-r from-gray-600 to-gray-700 text-white px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-gray-500 hover:to-gray-600 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={nextStep}
+                disabled={!selectedPaymentMethod || isSubmitting}
+                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 5: Terms & Conditions */}
+        {currentStep === 5 && (
+          <div className="card">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Terms & Conditions</h2>
+            
+            {/* Deposit Payment Notice */}
+            <div className="mb-6 sm:mb-8 lg:mb-10">
+              <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Important Notice - Deposit Payment</h3>
+              <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 mb-4 shadow-lg">
+                <div className="text-xs sm:text-sm lg:text-base text-white/90 space-y-4">
+                  <div>
+                    <p className="font-semibold text-white text-base sm:text-lg mb-3">Please read carefully before making your deposit payment:</p>
+                  </div>
+                  <div className="bg-black/40 rounded-lg p-4 space-y-3">
+                    <div>
+                      <p className="font-semibold text-white/90 mb-2">Payment Requirements:</p>
+                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
+                        <li>You <strong>must</strong> include your name and reservation date in the payment note/memo.</li>
+                        <li>Without proper identification in the payment, we cannot match your deposit to your reservation.</li>
+                        <li>Please keep your payment confirmation/receipt for your records.</li>
+                      </ul>
+                    </div>
+                    
+                    <div className="pt-3 border-t border-white/10">
+                      <p className="font-semibold text-white/90 mb-2">Deposit Payment Deadline:</p>
+                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
+                        <li>You <strong>must</strong> send the deposit payment within <strong>6 hours</strong> of making your reservation.</li>
+                        <li>Reservations without deposit payment within 6 hours will be <strong>automatically cancelled</strong>.</li>
+                        <li>Your reservation will remain pending until we confirm the deposit payment.</li>
+                      </ul>
+                    </div>
+                    
+                    <div className="pt-3 border-t border-white/10">
+                      <p className="font-semibold text-white/90 mb-2">Cancellation Policy:</p>
+                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
+                        <li>Cancellations must be made at least <strong>12 hours before</strong> your reservation time via email.</li>
+                        <li>If you cancel <strong>12 hours or more</strong> before your reservation time, your deposit will be <strong>fully refunded</strong>.</li>
+                        <li>If you cancel <strong>less than 12 hours</strong> before your reservation time, your deposit will <strong>NOT be refunded</strong>.</li>
+                        <li>No-shows will result in <strong>forfeiture of the deposit</strong>.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5 bg-black/40 border border-white/20 rounded-lg p-4">
+                <input
+                  {...register('depositNoticeAgreed')}
+                  type="checkbox"
+                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
+                />
+                <span className="text-sm sm:text-base lg:text-lg">
+                  I understand and acknowledge the deposit payment notice above. I will include my name and reservation date in the payment note/memo. *
+                </span>
+              </label>
+              {errors.depositNoticeAgreed && (
+                <p className="text-red-400 text-xs sm:text-sm lg:text-base mt-2">{errors.depositNoticeAgreed.message}</p>
+              )}
+            </div>
+
             {/* Terms and Conditions */}
             <div className="mb-6 sm:mb-8 lg:mb-10">
               <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Terms & Conditions</h3>
-              <div className="text-xs sm:text-sm lg:text-base text-white/70 space-y-2 sm:space-y-3 max-h-32 sm:max-h-40 lg:max-h-48 overflow-y-auto border border-white/20 rounded p-3 sm:p-4 lg:p-5">
+              <div className="text-xs sm:text-sm lg:text-base text-white/70 space-y-2 sm:space-y-3 max-h-32 sm:max-h-40 lg:max-h-48 overflow-y-auto border border-white/20 rounded-lg p-3 sm:p-4 lg:p-5 bg-black/20">
+                <p>• A deposit is required to secure your reservation and must be paid within 6 hours.</p>
                 <p>• By making a reservation, you agree to our terms and conditions.</p>
                 <p>• You are responsible for any damages or cleaning fees.</p>
-                <p>• Cancellations must be made at least 12 hours in advance.</p>
+                <p>• Cancellations must be made at least 12 hours before your reservation time via email for deposit refund.</p>
                 <p>• Same-day bookings are only accepted by phone.</p>
-                <p>• All reservations require manual approval.</p>
+                <p>• All reservations require deposit confirmation before approval.</p>
                 <p>• No outside food or drinks allowed.</p>
                 <p>• Management reserves the right to refuse service.</p>
               </div>

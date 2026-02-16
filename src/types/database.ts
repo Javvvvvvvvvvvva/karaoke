@@ -59,3 +59,23 @@ export interface Pricing {
   small: number
   large: number
 }
+
+export interface Announcement {
+  id: string
+  title: string
+  message: string
+  is_active: boolean
+  start_date?: string
+  end_date?: string
+  display_order?: number
+  created_at: string
+  updated_at: string
+}
+
+export interface BlockedDate {
+  id: string
+  date: string
+  reason?: string
+  created_at: string
+  updated_at: string
+}

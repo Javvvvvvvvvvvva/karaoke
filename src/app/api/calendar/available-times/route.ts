@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBusyTimes } from '@/lib/googleCalendar';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export async function GET(request: NextRequest) {
@@ -18,18 +17,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 구글 캘린더에서 예약된 시간 조회 (방 타입별)
-    console.log(`📅 API: Calling getBusyTimes for ${date}`);
-    console.log(`📅 API: roomType parameter: "${roomType}" (type: ${typeof roomType})`);
-    console.log(`📅 API: roomType after processing: ${roomType || undefined} (${roomType ? 'will filter by room type' : 'will return all events'})`);
-    // 구글 캘린더에서 원시 이벤트 데이터 가져오기 (capacity 체크하지 않음)
-    // roomType을 전달하지 않아서 모든 이벤트를 가져옴
-    const busySlots = await getBusyTimes(date, undefined);
-    console.log(`📅 API: Got ${busySlots?.length || 0} calendar events`);
-
-    // ===============================
-    // DB 예약(대기+승인)과 구글 캘린더를 함께 집계
-    // ===============================
+    // 가용 시간 계산: DB 예약만 사용 (단일 소스 of truth)
+    // - Google Calendar는 승인 시 동기화용이며, 가용 여부 판단에는 사용하지 않음
+    // - Large 1실 + Small 2실 사용 시 Small Room 3은 비어있어야 예약 가능
+    // - 이전: DB + Google Calendar 병합 시 잘못된 busy 처리로 예약 불가 오류 발생
     let mergedBusySlots: Array<{ startTime: string; endTime: string }> = [];
     let roomOccupancy: Record<string, Record<string, boolean>> = {};
     // Small 방의 경우 pending 예약 개수를 시간대별로 추적
@@ -61,13 +52,18 @@ export async function GET(request: NextRequest) {
 
       if (rooms && rooms.length > 0) {
         // 해당 날짜의 pending/approved 예약 조회
-        const dayStart = `${date}T00:00:00-06:00`;
-        const nextDayEnd = new Date(new Date(date).getTime() + 48 * 60 * 60 * 1000).toISOString();
+        // Chicago 시간 기준으로 해당 날짜의 00:00:00 ~ 다음날 06:00:00 (자정 넘어가는 예약 포함)
+        const dayStart = `${date}T00:00:00-06:00`; // Chicago 시간 00:00 (CST/CDT 자동 처리)
+        // 다음날 오전 6시까지 (자정 넘어가는 예약 포함)
+        const nextDayDate = new Date(`${date}T00:00:00-06:00`);
+        nextDayDate.setDate(nextDayDate.getDate() + 1);
+        nextDayDate.setHours(6, 0, 0, 0); // 다음날 06:00
+        const nextDayEnd = nextDayDate.toISOString(); // UTC로 변환
         
-        // DB에서는 pending + approved 모두 조회
+        // DB에서는 pending + approved 모두 조회 (UTC 시간 기준으로 필터링)
         const { data: allReservations, error: resError } = await supabase
           .from('reservations')
-          .select('start_time, end_time, room_id, status, requested_room_type, rooms(id, name, type)')
+          .select('id, start_time, end_time, room_id, status, requested_room_type, rooms(id, name, type)')
           .in('status', ['pending', 'approved'])
           .gte('start_time', dayStart)
           .lt('start_time', nextDayEnd);
@@ -128,12 +124,15 @@ export async function GET(request: NextRequest) {
           } else if (roomType === 'small') {
             // 기타 경우 (room_id가 없는 approved 예약 등)
             roomIdentifier = 'small_unknown';
+            const roomName = Array.isArray(res.rooms) 
+              ? (res.rooms[0] as any)?.name 
+              : (res.rooms as any)?.name;
             console.log(`⚠️ Small room reservation has room_id but not in roomNumberMap:`, {
               reservation_id: res.id || 'unknown',
               room_id: res.room_id,
               status: res.status,
               roomNumberMap: roomNumberMap,
-              room_name: res.rooms?.name
+              room_name: roomName
             });
           } else {
             roomIdentifier = 'large';
@@ -141,6 +140,9 @@ export async function GET(request: NextRequest) {
           
           // 14:30 시간대 예약 디버깅 (Large 방)
           if (roomType === 'large' && (shInit === 14 || shInit === 13 || shInit === 15 || (shInit === 14 && smInit >= 30) || (eh === 15 && em === 0))) {
+            const roomName = Array.isArray(res.rooms) 
+              ? (res.rooms[0] as any)?.name 
+              : (res.rooms as any)?.name;
             console.log(`🔍 [Large Room] Reservation in 13:30-15:30 range:`, {
               start_time: res.start_time,
               end_time: res.end_time,
@@ -150,12 +152,15 @@ export async function GET(request: NextRequest) {
               roomIdentifier,
               status: res.status,
               requested_room_type: res.requested_room_type,
-              room_name: res.rooms?.name
+              room_name: roomName
             });
           }
           
           // 20:00-22:00 시간대 예약 디버깅
           if (shInit === 20 || (shInit === 19 && smInit >= 30) || (eh === 22 && em === 0)) {
+            const roomName = Array.isArray(res.rooms) 
+              ? (res.rooms[0] as any)?.name 
+              : (res.rooms as any)?.name;
             console.log(`🔍 Reservation in 20:00-22:00 range:`, {
               start_time: res.start_time,
               end_time: res.end_time,
@@ -165,7 +170,7 @@ export async function GET(request: NextRequest) {
               roomIdentifier,
               roomNumberMap_entry: res.room_id ? roomNumberMap[res.room_id] : 'none',
               status: res.status,
-              room_name: res.rooms?.name
+              room_name: roomName
             });
           }
 
@@ -197,72 +202,6 @@ export async function GET(request: NextRequest) {
           }
         });
         
-        // 구글 캘린더 이벤트도 집계 - 방 번호 포함
-        const calendarEvents = (busySlots || []).filter((event: any) => {
-          return event.roomType === roomType;
-        });
-        
-        console.log(`📊 Found ${calendarEvents.length} calendar events for ${roomType} room`);
-        
-        calendarEvents.forEach((event: any) => {
-          if (!event.start || !event.end) return;
-          
-          const { hh: shInit, mm: smInit } = toChicagoTimeParts(event.start);
-          const { hh: eh, mm: em } = toChicagoTimeParts(event.end);
-          let sh = shInit;
-          let sm = smInit - (smInit % 30);
-          
-          let endTotalMinutes = eh * 60 + em;
-          const crossesMidnight = eh < sh || (eh === sh && em < smInit);
-          if (crossesMidnight) {
-            endTotalMinutes += 24 * 60;
-          }
-
-          // 방 식별자 결정 (Google Calendar에서 방 번호 추출)
-          let roomIdentifier: string;
-          if (roomType === 'small' && event.roomNumber) {
-            roomIdentifier = `small${event.roomNumber}`;
-          } else if (roomType === 'small') {
-            // 방 번호를 알 수 없는 경우
-            roomIdentifier = 'small_unknown';
-          } else {
-            roomIdentifier = 'large';
-          }
-          
-          // 14:30 시간대 Google Calendar 이벤트 디버깅 (Large 방)
-          if (roomType === 'large' && (shInit === 14 || shInit === 13 || shInit === 15 || (shInit === 14 && smInit >= 30) || (eh === 15 && em === 0))) {
-            console.log(`🔍 [Large Room] Google Calendar event in 13:30-15:30 range:`, {
-              event_start: event.start,
-              event_end: event.end,
-              start_chicago: `${shInit}:${smInit}`,
-              end_chicago: `${eh}:${em}`,
-              roomIdentifier,
-              event_summary: event.summary || 'N/A',
-              event_description: event.description || 'N/A',
-            });
-          }
-
-          let currentMinutes = sh * 60 + sm;
-          while (currentMinutes < endTotalMinutes) {
-            const displayHour = currentMinutes >= 24 * 60 
-              ? Math.floor((currentMinutes % (24 * 60)) / 60)
-              : Math.floor(currentMinutes / 60);
-            const displayMin = currentMinutes % 60;
-            
-            const key = `${String(displayHour).padStart(2, '0')}:${String(displayMin).padStart(2, '0')}`;
-            
-            if (!roomOccupancy[key]) {
-              roomOccupancy[key] = {};
-            }
-            
-            if (roomIdentifier !== 'small_unknown') {
-              roomOccupancy[key][roomIdentifier] = true;
-            }
-
-            currentMinutes += 30;
-          }
-        });
-
         // 각 시간대별로 모든 방이 사용 중인지 확인
         // Small 방의 경우: 3개 방 모두 사용 중인 시간대만 busy로 표시
         // Large 방의 경우: 1개 방 사용 중인 시간대를 busy로 표시
@@ -428,8 +367,8 @@ export async function GET(request: NextRequest) {
           let endHour = 24;
           
           if ([1, 2, 3].includes(dayOfWeek)) {
-            // 월~수: 11am-9pm
-            endHour = 21;
+            // 월~수: 11am-8pm
+            endHour = 20;
           } else if (dayOfWeek === 4) {
             // 목요일: 11am-11pm
             endHour = 23;

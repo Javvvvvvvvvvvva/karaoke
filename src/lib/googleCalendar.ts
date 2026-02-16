@@ -76,47 +76,80 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       return `${hour}:${minute}`;
     };
     
-    // 방 타입 추출 함수 (description 또는 summary에서)
-    const extractRoomType = (event: any): 'small' | 'large' | null => {
-      const description = event.description || '';
+    // 방 타입 및 방 번호 추출 함수 (summary(제목) 우선, description도 확인)
+    const extractRoomInfo = (event: any): { type: 'small' | 'large' | null; roomNumber: number | null } => {
       const summary = event.summary || '';
-      const text = `${description} ${summary}`.toLowerCase();
+      const description = event.description || '';
       
-      // Small room 패턴들
-      // - "small room", "small"
-      // - "s 1", "s 2", "s 3", "s1", "s2", "s3" (공백 있거나 없거나)
+      // summary(제목)을 우선적으로 확인
+      const summaryText = summary.toLowerCase();
+      const descriptionText = description.toLowerCase();
+      
+      // Small room 패턴들 - 방 번호 추출
+      // - "small 1", "small 2", "small 3", "small1", "small2", "small3"
+      // - "s 1", "s 2", "s 3", "s1", "s2", "s3"
+      // - "small room 1", "small room 2", "small room 3"
+      const smallRoomNumberPattern = /(?:small\s*(?:room\s*)?|s\s*)([123])/i;
+      
+      // summary에서 먼저 확인
+      let smallRoomMatch = summaryText.match(smallRoomNumberPattern);
+      if (!smallRoomMatch) {
+        // summary에 없으면 description에서 확인
+        smallRoomMatch = descriptionText.match(smallRoomNumberPattern);
+      }
+      
+      if (smallRoomMatch) {
+        return { type: 'small', roomNumber: parseInt(smallRoomMatch[1], 10) };
+      }
+      
+      // Small room (방 번호 없음) - 일반 "small" 패턴
       const smallPatterns = [
         /\bsmall\s*room\b/i,           // "small room", "small  room"
         /\bsmall\b/i,                   // "small" (단어 경계로 정확히 매칭)
-        /\bs\s*1\b/i,                   // "s 1", "s1"
-        /\bs\s*2\b/i,                   // "s 2", "s2"
-        /\bs\s*3\b/i,                   // "s 3", "s3"
       ];
       
+      // summary에서 먼저 확인
+      if (smallPatterns.some(pattern => pattern.test(summaryText))) {
+        return { type: 'small', roomNumber: null };
+      }
+      // summary에 없으면 description에서 확인
+      if (smallPatterns.some(pattern => pattern.test(descriptionText))) {
+        return { type: 'small', roomNumber: null };
+      }
+      
       // Large room 패턴들
-      // - "large room", "large"
-      // - "L", "l" (단독)
       const largePatterns = [
         /\blarge\s*room\b/i,            // "large room", "large  room"
         /\blarge\b/i,                   // "large" (단어 경계로 정확히 매칭)
         /\bL\b/,                        // "L" (대문자 L 단독)
       ];
       
-      // Small room 체크
-      if (smallPatterns.some(pattern => pattern.test(text))) {
-        return 'small';
+      // summary에서 먼저 확인
+      if (largePatterns.some(pattern => pattern.test(summaryText))) {
+        return { type: 'large', roomNumber: null };
+      }
+      // summary에 없으면 description에서 확인
+      if (largePatterns.some(pattern => pattern.test(descriptionText))) {
+        return { type: 'large', roomNumber: null };
       }
       
-      // Large room 체크
-      if (largePatterns.some(pattern => pattern.test(text))) {
-        return 'large';
-      }
-      
-      return null;
+      return { type: null, roomNumber: null };
     };
     
-    // 시간대별로 방 타입별 예약 개수 집계
-    const timeSlotBookings: Record<string, { small: number; large: number }> = {};
+    // 기존 호환성을 위한 함수 (deprecated, but kept for backward compatibility)
+    const extractRoomType = (event: any): 'small' | 'large' | null => {
+      const { type } = extractRoomInfo(event);
+      return type;
+    };
+    
+    // 시간대별로 방 타입별 예약 개수 집계 (각 방별로 추적)
+    const timeSlotBookings: Record<string, { 
+      small: number; 
+      large: number;
+      small1: number;
+      small2: number;
+      small3: number;
+    }> = {};
     
     events.forEach((event) => {
       if (!event.start || !event.end) return;
@@ -129,9 +162,9 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       
       const start = new Date(startDateTime);
       const end = new Date(endDateTime);
-      const roomTypeFromEvent = extractRoomType(event);
+      const roomInfo = extractRoomInfo(event);
       
-      if (!roomTypeFromEvent) {
+      if (!roomInfo.type) {
         console.log(`  ⚠️ Event "${event.summary}" has no room type info`);
         console.log(`     Description: ${event.description}`);
         console.log(`     Summary: ${event.summary}`);
@@ -142,24 +175,50 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       const startTime = formatToChicagoTime(start);
       const endTime = formatToChicagoTime(end);
       
-      console.log(`  📌 Event: ${event.summary || 'No title'} (${roomTypeFromEvent} room)`);
+      const roomLabel = roomInfo.roomNumber 
+        ? `${roomInfo.type} ${roomInfo.roomNumber}` 
+        : `${roomInfo.type} (no number)`;
+      console.log(`  📌 Event: ${event.summary || 'No title'} (${roomLabel})`);
       console.log(`     Time: ${startTime} to ${endTime}`);
       
       // 시간 슬롯별로 예약 개수 집계 (Date 객체로 직접 처리하여 자정 넘어가는 경우도 처리)
+      // 👉 모든 이벤트를 30분 단위 격자(00, 30분)에 맞춰 정렬해서,
+      //    서로 다른 이벤트도 같은 타임슬롯 키를 사용하도록 수정
       let current = new Date(start);
       const endDate = new Date(end);
       
+      // 초/밀리초 제거 후, 분을 0 또는 30으로 내림(floor) 처리
+      current.setSeconds(0, 0);
+      const initialMinutes = current.getMinutes();
+      current.setMinutes(initialMinutes - (initialMinutes % 30));
+      
       while (current < endDate) {
-        // Chicago 시간대로 변환
-        const timeKey = formatToChicagoTime(current);
+        // Chicago 시간대로 변환한 뒤, 항상 00 또는 30분 단위 슬롯으로 집계
+        const timeKeyRaw = formatToChicagoTime(current); // e.g. "19:01", "19:17"
+        const [rawH, rawM] = timeKeyRaw.split(':').map(Number);
+        const flooredM = rawM < 30 ? 0 : 30;
+        const timeKey = `${String(rawH).padStart(2, '0')}:${String(flooredM).padStart(2, '0')}`;
         
         if (!timeSlotBookings[timeKey]) {
-          timeSlotBookings[timeKey] = { small: 0, large: 0 };
+          timeSlotBookings[timeKey] = { 
+            small: 0, 
+            large: 0,
+            small1: 0,
+            small2: 0,
+            small3: 0,
+          };
         }
         
-        timeSlotBookings[timeKey][roomTypeFromEvent]++;
+        // 방 타입별 카운트
+        timeSlotBookings[timeKey][roomInfo.type]++;
         
-        // 30분 단위로 증가
+        // Small 방인 경우 방 번호별 카운트
+        if (roomInfo.type === 'small' && roomInfo.roomNumber) {
+          const roomKey = `small${roomInfo.roomNumber}` as 'small1' | 'small2' | 'small3';
+          timeSlotBookings[timeKey][roomKey]++;
+        }
+        
+        // 30분 단위로 증가 (이미 30분 격자에 맞춰져 있으므로 그대로 +30분)
         current = new Date(current.getTime() + 30 * 60 * 1000);
       }
     });
@@ -286,14 +345,15 @@ export async function getBusyTimes(date: string, roomType?: 'small' | 'large') {
       const end = new Date(endDateTime);
       const startTime = formatToChicagoTime(start);
       const endTime = formatToChicagoTime(end);
-      const roomTypeFromEvent = extractRoomType(event);
+      const roomInfo = extractRoomInfo(event);
       
       return {
         start: start.toISOString(),
         end: end.toISOString(),
         startTime,
         endTime,
-        roomType: roomTypeFromEvent, // room type 정보 추가
+        roomType: roomInfo.type, // room type 정보 추가
+        roomNumber: roomInfo.roomNumber, // room number 정보 추가
         summary: event.summary,
         description: event.description,
       };

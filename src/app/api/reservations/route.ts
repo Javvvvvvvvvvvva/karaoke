@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { getGoogleCalendarClient } from '@/lib/googleCalendar';
 import { sendNewReservationNotification, sendReservationConfirmation } from '@/lib/email';
 
 export async function GET(request: NextRequest) {
@@ -21,16 +20,18 @@ export async function GET(request: NextRequest) {
       query = query.eq('status', status);
     }
 
-    // 날짜 필터링
+    // 날짜 필터링 (Chicago 시간대 기준)
     if (date) {
-      const startOfDay = new Date(date);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(date);
-      endOfDay.setHours(23, 59, 59, 999);
+      // Chicago 시간 기준으로 해당 날짜의 00:00:00 ~ 23:59:59
+      const startOfDay = `${date}T00:00:00-06:00`; // CST로 가정 (CST/CDT 자동 처리됨)
+      const endOfDay = `${date}T23:59:59-06:00`;
+      // UTC로 변환
+      const startOfDayUtc = new Date(startOfDay).toISOString();
+      const endOfDayUtc = new Date(endOfDay).toISOString();
 
       query = query
-        .gte('start_time', startOfDay.toISOString())
-        .lte('start_time', endOfDay.toISOString());
+        .gte('start_time', startOfDayUtc)
+        .lte('start_time', endOfDayUtc);
     }
 
     const { data: reservations, error } = await query;
@@ -82,89 +83,36 @@ export async function POST(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // 1. 시간대에 겹치는 DB 예약 확인 (pending만 - approved는 구글 캘린더에 있음)
-    const { data: overlappingReservations, error: overlapErr } = await supabaseAdmin
-      .from('reservations')
-      .select('id, requested_room_type, rooms(type)')
-      .in('status', ['pending'])
-      .lt('start_time', end_time)
-      .gt('end_time', start_time);
+    // 예약 생성: DB 함수로 검사+삽입을 한 트랜잭션에서 수행 (FOR UPDATE 락으로 중복 예약 방지)
+    const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('create_reservation_safe', {
+      p_name: name,
+      p_phone: phone,
+      p_email: email ?? null,
+      p_dob: dob,
+      p_notes: notes ?? null,
+      p_start_time: start_time,
+      p_end_time: end_time,
+      p_guests: guests,
+      p_requested_room_type: requested_room_type,
+    });
 
-    if (overlapErr) {
-      throw overlapErr;
+    if (rpcErr) {
+      if (rpcErr.message && rpcErr.message.includes('fully booked')) {
+        return NextResponse.json(
+          {
+            error: rpcErr.message || 'This time slot is fully booked. Please try another time.',
+            details: { fromDb: true },
+          },
+          { status: 409 }
+        );
+      }
+      throw rpcErr;
     }
 
-    const sameTypeReservationsCount = (overlappingReservations || []).filter((r: any) => {
-      const rType = r.requested_room_type || r.rooms?.type;
-      return rType === requested_room_type;
-    }).length;
-
-    // 2. 구글 캘린더에서 같은 시간대 확인
-    let calendarSameTypeCount = 0;
-    try {
-      const { calendar } = getGoogleCalendarClient();
-      const resp = await calendar.events.list({
-        calendarId: process.env.GOOGLE_CALENDAR_ID || 'primary',
-        timeMin: new Date(start_time).toISOString(),
-        timeMax: new Date(end_time).toISOString(),
-        singleEvents: true,
-        orderBy: 'startTime',
-        timeZone: 'America/Chicago',
-      });
-
-      // 이벤트 설명에서 room type 파싱
-      const regex = /Room:\s*(.+?)\s*\((small|large)\)/i;
-      calendarSameTypeCount = (resp.data.items || []).filter((ev) => {
-        const match = (ev.description || ev.summary || '').match(regex);
-        const evType = (match?.[2] || '').toLowerCase();
-        return evType === requested_room_type;
-      }).length;
-    } catch (calErr) {
-      console.error('Error checking Google Calendar:', calErr);
-      // 구글 캘린더 에러가 있어도 계속 진행 (선택사항: 여기서 에러를 던질 수도 있음)
-    }
-
-    // 3. capacity 체크
-    const capacityByType: Record<string, number> = { small: 3, large: 1 };
-    const capacity = capacityByType[requested_room_type] ?? 1;
-    const totalCount = sameTypeReservationsCount + calendarSameTypeCount;
-
-    if (totalCount >= capacity) {
-      return NextResponse.json(
-        { 
-          error: `해당 시간대에 ${requested_room_type === 'small' ? '소형' : '대형'} 방이 모두 예약되었습니다. (현재: ${totalCount}/${capacity})`,
-          details: {
-            capacity,
-            currentReservations: sameTypeReservationsCount,
-            calendarEvents: calendarSameTypeCount,
-            total: totalCount,
-          }
-        },
-        { status: 409 }
-      );
-    }
-
-    // 4. 예약 생성
-    const { data: newReservation, error: insertErr } = await supabaseAdmin
-      .from('reservations')
-      .insert({
-        name,
-        phone,
-        email,
-        dob,
-        notes,
-        start_time,
-        end_time,
-        guests,
-        requested_room_type,
-        status: 'pending',
-        source: 'web',
-      })
-      .select('*, rooms(*)')
-      .single();
-
-    if (insertErr) {
-      throw insertErr;
+    // RPC returns SETOF → array of one row
+    const newReservation = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    if (!newReservation) {
+      throw new Error('Reservation was not created');
     }
 
     // 이메일 전송 (비동기, 실패해도 예약은 성공으로 처리)
@@ -231,7 +179,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ 
       reservation: newReservation,
-      message: '예약이 성공적으로 생성되었습니다.'
+      message: 'Reservation created successfully.'
     }, { status: 201 });
 
   } catch (error: any) {

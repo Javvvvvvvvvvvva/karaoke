@@ -78,6 +78,12 @@ Visit `http://localhost:3000` to see the application.
 - Automatic timestamp updates
 - Row Level Security for data protection
 
+### Availability Calculation
+
+- **Source of truth**: Supabase DB only (not Google Calendar)
+- **Logic**: Small 3실 / Large 1실 기준으로 각 방별 사용 여부 추적
+- **예**: Large 1실 + Small 2실 사용 중이면 Small Room 3은 예약 가능
+
 ## Business Rules
 
 ### Booking Rules

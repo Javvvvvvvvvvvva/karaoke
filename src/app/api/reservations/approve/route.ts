@@ -133,7 +133,7 @@ export async function POST(request: NextRequest) {
 
     // 구글 캘린더에 이벤트 생성
     try {
-      const eventSummary = `Karaoke Reservation - ${reservation.name}`;
+      const eventSummary = `Karaoke Reservation - ${reservation.name} (${reservation.guests} ${reservation.guests === 1 ? 'guest' : 'guests'})`;
       const eventDescription = `
 Room: ${assignedRoom?.name || (reservation.rooms as any)?.name || 'Unknown'} (${assignedRoom?.type || (reservation.rooms as any)?.type || 'unknown'})
 Guests: ${reservation.guests}
@@ -180,8 +180,8 @@ ${reservation.notes ? `Notes: ${reservation.notes}` : ''}
         calendarEvent,
         assignedRoom: assignedRoom || (updatedRows && (updatedRows[0] as any)?.rooms) || null,
         message: reservation.email 
-          ? '예약이 승인되었고 구글 캘린더에 등록되었습니다. (참석자 초대 이메일 발송됨)'
-          : '예약이 승인되었고 구글 캘린더에 등록되었습니다. (이메일이 없어 참석자 초대는 발송되지 않음)',
+          ? 'Reservation approved and added to Google Calendar. (Attendee invitation email sent)'
+          : 'Reservation approved and added to Google Calendar. (No email provided, attendee invitation not sent)',
       });
     } catch (calendarError: any) {
       console.error('Error creating calendar event:', calendarError);

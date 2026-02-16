@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Chatbot from "@/components/Chatbot";
+import AnnouncementPopup from "@/components/AnnouncementPopup";
 
 export default function Home() {
   return (
@@ -27,7 +28,7 @@ export default function Home() {
             </h1>
             <Link 
               href="/reserve" 
-              className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 lg:px-16 xl:px-20 py-4 lg:py-7 xl:py-8 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-lg lg:text-2xl xl:text-3xl inline-block shadow-2xl hover:shadow-yellow-500/50 transform hover:scale-110 animate-pulse-slow"
+              className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-12 lg:px-28 xl:px-32 py-6 lg:py-10 xl:py-11 rounded-3xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-2xl lg:text-4xl xl:text-5xl inline-block shadow-[0_24px_80px_rgba(234,179,8,0.7)] hover:shadow-[0_30px_100px_rgba(250,204,21,0.9)] transform hover:scale-110"
             >
               Make a Reservation
             </Link>
@@ -114,6 +115,9 @@ export default function Home() {
 
       {/* Chatbot */}
       <Chatbot />
+      
+      {/* Announcement Popup */}
+      <AnnouncementPopup />
     </div>
   );
 }
