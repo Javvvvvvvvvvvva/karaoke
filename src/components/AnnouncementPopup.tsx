@@ -11,7 +11,7 @@ export default function AnnouncementPopup() {
 
   useEffect(() => {
     fetchAnnouncements();
-    
+
     // Load dismissed announcements from sessionStorage (cleared on page refresh)
     const saved = sessionStorage.getItem('dismissedAnnouncements');
     if (saved) {
@@ -57,31 +57,31 @@ export default function AnnouncementPopup() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-gradient-to-br from-gray-900 via-black to-gray-800 border-2 border-yellow-500/50 rounded-2xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60 backdrop-blur-sm">
+      <div className="bg-paper border border-line shadow-xl max-w-2xl w-full p-6 sm:p-8 relative">
         {visibleAnnouncements.map((announcement, index) => (
-          <div key={announcement.id} className={index > 0 ? 'mt-6 pt-6 border-t border-white/20' : ''}>
+          <div key={announcement.id} className={index > 0 ? 'mt-6 pt-6 border-t border-line' : ''}>
             <div className="flex items-start justify-between mb-4">
-              <h3 className="text-2xl sm:text-3xl font-serif text-yellow-400">
+              <h3 className="font-display italic text-[24px] sm:text-[28px] text-red">
                 {announcement.title}
               </h3>
               <button
                 onClick={() => handleDismiss(announcement.id)}
-                className="text-white/60 hover:text-white transition-colors p-2 hover:bg-white/10 rounded-lg"
+                className="text-ink-3 hover:text-ink transition-colors p-2 hover:bg-bg-2"
                 aria-label="Close announcement"
               >
                 <X size={24} />
               </button>
             </div>
-            <div className="text-white/90 text-base sm:text-lg leading-relaxed whitespace-pre-line">
+            <div className="font-sans text-[14px] sm:text-[16px] text-ink-2 leading-relaxed whitespace-pre-line">
               {announcement.message}
             </div>
           </div>
         ))}
-        <div className="mt-6 pt-6 border-t border-white/20">
+        <div className="mt-6 pt-6 border-t border-line">
           <button
             onClick={() => visibleAnnouncements.forEach(a => handleDismiss(a.id))}
-            className="w-full bg-yellow-500 hover:bg-yellow-600 text-black font-semibold py-3 px-6 rounded-lg transition-colors"
+            className="w-full bg-ink text-bg py-4 font-display italic text-[17px] hover:bg-red transition-colors"
           >
             Got it
           </button>
@@ -90,4 +90,3 @@ export default function AnnouncementPopup() {
     </div>
   );
 }
-

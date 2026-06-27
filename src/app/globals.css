@@ -1,15 +1,42 @@
 @import "tailwindcss";
 
 :root {
-  --background: #000000;
-  --foreground: #ffffff;
+  /* Direction B — Architectural Ivory */
+  --bg: #f4f0e6;        /* warm ivory page background */
+  --bg-2: #ece6d7;      /* slight darken (muted day cells, divider blocks) */
+  --paper: #faf7ee;     /* card / input background, lighter than bg */
+  --ink: #1c1a17;       /* primary text, ink button bg */
+  --ink-2: #5a544b;     /* secondary text */
+  --ink-3: #9b948a;     /* tertiary / disabled / muted day numbers */
+  --line: #cec7b8;      /* hairline borders, calendar grid */
+  --line-2: #b8af9e;    /* slightly stronger borders, input rules */
+  --red: #b43a2c;       /* dancheong primary accent */
+  --red-2: #8c2e23;     /* red hover/pressed */
+
+  /* Mobile home — dark tone (hero image; lg+ unchanged) */
+  --m-bg: #12100e;
+  --m-bg-2: #1c1916;
+  --m-surface: #181513;
+  --m-ink: #f2ede4;
+  --m-ink-2: #b5aea3;
+  --m-ink-3: #7a736b;
+  --m-line: rgba(255, 255, 255, 0.1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-red: var(--red);
+  --color-red-2: var(--red-2);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-kr: var(--font-kr);
 }
 
 * {
@@ -24,61 +51,101 @@ body {
   overflow-x: hidden;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: 'Georgia', 'Times New Roman', serif;
-  font-weight: 300;
-  line-height: 1.6;
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
-/* Custom scrollbar */
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-weight: 400;
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Mobile scroll optimizations — disable expensive effects on touch devices */
+@media (max-width: 1023px) {
+  html {
+    /* Prevent layout shift from iOS URL bar toggling vh units */
+    overscroll-behavior-y: none;
+  }
+
+  /* Disable smooth-scroll on touch — native momentum is faster & smoother */
+  @media (hover: none) and (pointer: coarse) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* Custom scrollbar - ivory theme */
 ::-webkit-scrollbar {
   width: 8px;
+  height: 8px;
+  background: var(--bg);
 }
 
 ::-webkit-scrollbar-track {
-  background: #000;
+  background: var(--bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #333;
+  background: var(--line-2);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #555;
+  background: var(--ink-3);
 }
 
-/* Button styles */
+::-webkit-scrollbar-corner {
+  background: var(--bg);
+}
+
+/* Direction B button styles */
+.btn-ink {
+  @apply bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center transition-all duration-150;
+}
+
+.btn-ink:hover {
+  @apply bg-red gap-5;
+}
+
+.btn-red {
+  @apply bg-red text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center transition-all duration-150;
+}
+
+.btn-red:hover {
+  @apply bg-red-2;
+}
+
 .btn-outline {
-  @apply border border-white text-white bg-transparent px-6 py-3 rounded-lg transition-all duration-300 hover:bg-white hover:text-black hover:shadow-lg hover:shadow-white/20;
+  @apply border border-line text-ink bg-transparent px-6 py-3 transition-all duration-150;
 }
 
 .btn-outline:hover {
-  animation: glow 2s ease-in-out infinite alternate;
+  @apply border-line-2 bg-paper;
 }
 
-/* Form styles */
+/* Form styles - Direction B */
 .form-input {
-  @apply bg-transparent border border-white/30 text-white placeholder-white/50 px-4 py-3 rounded-lg focus:border-white focus:outline-none focus:ring-2 focus:ring-white/20 transition-all duration-300;
+  @apply bg-paper border border-line text-ink placeholder-ink-3 p-4 font-display text-[18px] focus:border-ink focus:outline-none transition-all duration-150;
 }
 
-.form-input:focus {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
-}
-
-/* Card styles */
+/* Card styles - Direction B */
 .card {
-  @apply bg-black/50 border border-white/20 rounded-lg p-6 lg:p-8 xl:p-10 backdrop-blur-sm;
+  @apply bg-paper border border-line p-6 lg:p-8 xl:p-10;
 }
 
-/* Text styles */
-.text-glow {
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+.card-paper {
+  @apply bg-paper border border-line;
 }
 
-/* Chatbot animations */
+/* Animations */
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -94,48 +161,49 @@ body {
   animation: fadeIn 0.3s ease-out;
 }
 
-/* Button pulse animation for desktop */
-@keyframes pulse-slow {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.7);
-  }
-  50% {
-    box-shadow: 0 0 0 15px rgba(234, 179, 8, 0);
-  }
-}
-
-@media (min-width: 1024px) {
-  .animate-pulse-slow {
-    animation: pulse-slow 2s ease-in-out infinite;
-  }
-}
-
 /* Large screen enhancements */
 @media (min-width: 1024px) {
   .card {
     @apply p-8 lg:p-10;
   }
-  
+
   .form-input {
     @apply px-6 py-4;
   }
-  
-  .btn-outline {
-    @apply px-8 py-4;
-  }
 }
 
-/* Extra large screen enhancements */
 @media (min-width: 1280px) {
   .card {
     @apply p-10 xl:p-12;
   }
-  
-  .form-input {
-    @apply px-8 py-5;
-  }
-  
-  .btn-outline {
-    @apply px-10 py-5;
-  }
+}
+
+/* Mobile home scoped palette */
+.mobile-home {
+  background-color: var(--m-bg);
+  color: var(--m-ink);
+}
+
+.mobile-home .m-border {
+  border-color: var(--m-line);
+}
+
+.mobile-home .m-surface {
+  background-color: var(--m-surface);
+}
+
+.mobile-home .m-btn {
+  background-color: var(--m-bg);
+  color: var(--m-ink-2);
+}
+
+.mobile-home .m-btn:hover,
+.mobile-home .m-btn:active {
+  background-color: var(--m-bg-2);
+  color: var(--m-ink);
+}
+
+.mobile-home .m-row:hover,
+.mobile-home .m-row:active {
+  background-color: var(--m-bg-2);
 }

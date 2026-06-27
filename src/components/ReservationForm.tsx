@@ -5,8 +5,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
-import Image from 'next/image';
-import { format, addDays, addMonths, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isBefore, parseISO, isAfter, isEqual } from 'date-fns';
+import { format, addMonths, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isBefore, isAfter, parseISO } from 'date-fns';
+import {
+  MIN_ADVANCE_BOOKING_HOURS,
+  getChicagoNow,
+  isTimeSlotPast,
+  isTimeSlotWithinAdvanceWindow,
+} from '@/lib/reservationTiming';
 
 const reservationSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -17,14 +22,13 @@ const reservationSchema = z.object({
     .email('Please enter a valid email address'),
   date: z.string().min(1, 'Please select a date'),
   startTime: z.string().min(1, 'Please select a start time'),
-  endTime: z.string().min(1, 'End time is required'), // 자동 계산되지만 검증용으로 유지
+  endTime: z.string().min(1, 'End time is required'),
   duration: z.string().min(1, 'Please select a duration'),
   guests: z.number().min(1, 'At least 1 guest required').max(15, 'Maximum 15 guests'),
   dob: z.string().min(1, 'Date of birth is required'),
   notes: z.string().optional(),
   termsAgreed: z.boolean().refine(val => val === true, 'You must agree to the terms'),
   selectedRoom: z.enum(['small','large']),
-  paymentMethod: z.enum(['venmo', 'zelle'], { message: 'Please select a payment method' }),
   depositNoticeAgreed: z.boolean().refine(val => val === true, 'You must acknowledge the deposit payment notice'),
 });
 
@@ -35,12 +39,51 @@ interface ReservationFormProps {
   isSubmitting?: boolean;
 }
 
+// Step titles configuration
+const stepConfig = [
+  { num: '01', kicker: 'STEP ONE · RESERVATION', title: 'Choose a', titleItalic: 'date' },
+  { num: '02', kicker: 'STEP TWO · RESERVATION', title: 'Room &', titleItalic: 'time' },
+  { num: '03', kicker: 'STEP THREE · RESERVATION', title: 'Guest', titleItalic: 'details' },
+  { num: '04', kicker: 'STEP FOUR · RESERVATION', title: 'Review &', titleItalic: 'confirm' },
+  { num: '05', kicker: 'STEP FIVE · RESERVATION', title: 'Read &', titleItalic: 'Agree' },
+];
+
+export function getPaymentBreakdown(duration: number, room: 'small' | 'large') {
+  const pricePerHour = room === 'small' ? 37 : 47;
+  const totalPrice = duration * pricePerHour;
+  const depositPerHourWithTax = room === 'small' ? 10.90 : 21.81;
+  const depositAmount = depositPerHourWithTax * duration;
+  return {
+    pricePerHour,
+    totalPrice,
+    depositAmount,
+    dueAtVenue: totalPrice - depositAmount,
+  };
+}
+
+// Convert a 2000–2099 year into its English-word form: 2026 → "two thousand twenty-six"
+function yearToWords(year: number): string {
+  if (year < 2000 || year > 2099) return String(year);
+  const ones = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  const teens = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+  const last2 = year % 100;
+  if (last2 === 0) return 'two thousand';
+  if (last2 < 10) return `two thousand ${ones[last2]}`;
+  if (last2 < 20) return `two thousand ${teens[last2 - 10]}`;
+  const tenDigit = Math.floor(last2 / 10);
+  const oneDigit = last2 % 10;
+  return oneDigit === 0
+    ? `two thousand ${tens[tenDigit]}`
+    : `two thousand ${tens[tenDigit]}-${ones[oneDigit]}`;
+}
+
 export default function ReservationForm({ onSubmit, isSubmitting = false }: ReservationFormProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedRoom, setSelectedRoom] = useState<'small' | 'large' | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'venmo' | 'zelle' | null>(null);
   const [busyTimes, setBusyTimes] = useState<Array<{ startTime: string; endTime: string }>>([]);
   const [roomAvailability, setRoomAvailability] = useState<Record<string, Array<{ startTime: string; endTime: string }>> | null>(null);
   const [loadingBusyTimes, setLoadingBusyTimes] = useState(false);
@@ -57,12 +100,15 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     resolver: zodResolver(reservationSchema),
     defaultValues: {
       duration: '',
-      // selectedRoom은 사용자가 선택하면 setValue로 주입
     },
   });
 
-  const watchedDate = watch('date');
   const watchedGuests = watch('guests');
+  const watchedDuration = watch('duration');
+  const paymentBreakdown =
+    selectedRoom && watchedDuration
+      ? getPaymentBreakdown(parseFloat(watchedDuration), selectedRoom)
+      : null;
 
   // Fetch blocked dates on component mount
   useEffect(() => {
@@ -80,24 +126,23 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     fetchBlockedDates();
   }, []);
 
-  // Generate calendar dates (based on Chicago time)
+  // Generate calendar dates (based on Chicago / Minnesota time)
   const getChicagoToday = () => {
-    const now = new Date();
-    const chicagoTime = new Date(now.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
-    // 시간을 자정(00:00)으로 설정하여 날짜만 비교
+    const chicagoTime = getChicagoNow();
     chicagoTime.setHours(0, 0, 0, 0);
     return chicagoTime;
   };
-  
+
   const today = getChicagoToday();
-  const minDate = today; // Same-day booking allowed (Chicago time)
-  
+  const minDate = today;
+  const maxDate = addDays(today, 60);
+
   const generateCalendarDates = () => {
     const monthStart = startOfMonth(currentMonth);
     const monthEnd = endOfMonth(currentMonth);
     const calendarStart = startOfWeek(monthStart);
     const calendarEnd = endOfWeek(monthEnd);
-    
+
     return eachDayOfInterval({
       start: calendarStart,
       end: calendarEnd
@@ -105,17 +150,15 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   };
 
   const isDateAvailable = (date: Date) => {
-    // Check if date is before minimum date
-    if (isBefore(date, minDate)) {
+    if (isBefore(date, minDate) || isAfter(date, maxDate)) {
       return false;
     }
-    
-    // Check if date is blocked
+
     const dateString = format(date, 'yyyy-MM-dd');
     if (blockedDates.includes(dateString)) {
       return false;
     }
-    
+
     return true;
   };
 
@@ -125,8 +168,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       setSelectedDate(dateString);
       setValue('date', dateString);
       trigger('date');
-      
-      // Reset time selections when date changes
+
       setValue('startTime', '');
       setValue('endTime', '');
     }
@@ -140,7 +182,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     setCurrentMonth(addMonths(currentMonth, 1));
   };
 
-  // 구글 캘린더에서 예약된 시간 조회 (방 타입별)
+  // Fetch busy times from Google Calendar
   useEffect(() => {
     const fetchBusyTimes = async () => {
       if (!selectedDate || !selectedRoom) {
@@ -149,47 +191,29 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       }
 
       setLoadingBusyTimes(true);
-      console.log(`🔍 Fetching busy times for date: ${selectedDate}, roomType: ${selectedRoom}`);
       try {
         const response = await fetch(`/api/calendar/available-times?date=${selectedDate}&roomType=${selectedRoom}`);
-        console.log(`📡 API Response status: ${response.status}`);
-        
+
         if (!response.ok) {
-          const errorData = await response.json();
-          console.error('❌ API Error:', errorData);
           setBusyTimes([]);
           return;
         }
-        
+
         const data = await response.json();
-        console.log('📦 API Response data:', data);
-        console.log('📦 Full API response:', JSON.stringify(data, null, 2));
-        console.log('📦 API debug info:', data.debug);
-        console.log(`📦 RoomType received by API: "${data.roomType || 'NULL/MISSING!'}"`);
-        console.log(`📦 Selected room type (client): "${selectedRoom}"`);
-        console.log('📦 busySlots details:', JSON.stringify(data.busySlots, null, 2));
-        
+
         if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {
-          console.log(`📅 Received ${data.busySlots.length} busy slots:`, data.busySlots);
-          console.log(`⚠️ WARNING: busySlots should be empty if only 1-2 small room reservation(s) exist (3 max)`);
-          data.busySlots.forEach((slot: { startTime: string; endTime: string }, idx: number) => {
-            console.log(`  Busy slot ${idx + 1}: ${slot.startTime} - ${slot.endTime}`);
-          });
           setBusyTimes(data.busySlots);
         } else {
-          console.log('📅 No busy slots found (empty array or no data) ✅');
           setBusyTimes([]);
         }
-        
-        // 각 방의 개별 사용 가능 시간 저장 (small 방인 경우만)
+
         if (data.roomAvailability) {
-          console.log('📦 Room availability:', data.roomAvailability);
           setRoomAvailability(data.roomAvailability);
         } else {
           setRoomAvailability(null);
         }
       } catch (error) {
-        console.error('❌ Error fetching busy times:', error);
+        console.error('Error fetching busy times:', error);
         setBusyTimes([]);
       } finally {
         setLoadingBusyTimes(false);
@@ -199,205 +223,175 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     fetchBusyTimes();
   }, [selectedDate, selectedRoom]);
 
-  // 특정 시간이 예약되어 있는지 확인 (최소 1시간 예약 가능한지 체크)
   const isTimeSlotBusy = (time: string) => {
     if (busyTimes.length === 0) return false;
-    
+
     const [hour, minute] = time.split(':').map(Number);
     const startTimeMinutes = hour * 60 + minute;
-    // 최소 예약 시간: 1시간 (60분)
     const minDurationMinutes = 60;
     const endTimeMinutes = startTimeMinutes + minDurationMinutes;
 
-    // 시작 시간부터 최소 1시간 동안 busy 구간이 있는지 체크
     const isBusy = busyTimes.some((busy) => {
       const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
       const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
       const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
       const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
 
-      // 예약 시간(시작~시작+1시간)과 busy 구간이 겹치는지 확인
       const overlaps = startTimeMinutes < busyEndMinutes && endTimeMinutes > busyStartMinutes;
-      
-      if (overlaps) {
-        console.log(`⏰ Time ${time} is busy (needs 1hr minimum, conflicts with ${busy.startTime} - ${busy.endTime})`);
-      }
-      
       return overlaps;
     });
-    
+
     return isBusy;
   };
 
-  // Generate time slots based on day of week
+  const getTimeSlotBlockReason = (time: string): 'busy' | 'past' | 'too_soon' | null => {
+    if (isTimeSlotBusy(time)) return 'busy';
+    if (!selectedDate) return null;
+    if (isTimeSlotPast(selectedDate, time)) return 'past';
+    if (isTimeSlotWithinAdvanceWindow(selectedDate, time)) return 'too_soon';
+    return null;
+  };
+
+  const formatTimeSlotLabel = (time: string) => {
+    const [hour, minute] = time.split(':').map(Number);
+    const period = hour >= 12 ? 'PM' : 'AM';
+    const hour12 = hour % 12 || 12;
+    return `${hour12}:${minute.toString().padStart(2, '0')} ${period}`;
+  };
+
   const generateTimeSlots = (date: string) => {
     if (!date) return [];
-    
-    const selectedDate = parseISO(date);
-    const dayOfWeek = selectedDate.getDay(); // 0 = Sunday, 1 = Monday, etc.
-    
+
+    const selectedDateObj = parseISO(date);
+    const dayOfWeek = selectedDateObj.getDay();
+
     const slots = [];
-    
-    // Monday-Wednesday: 11am-8pm (20:00 마감, 19:30 시작 예약 허용)
+
     if ([1, 2, 3].includes(dayOfWeek)) {
       for (let hour = 11; hour < 20; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Thursday: 11am-11pm
     else if (dayOfWeek === 4) {
       for (let hour = 11; hour < 23; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Friday & Saturday: 11am-1am (until 23:30, no midnight slots)
     else if ([5, 6].includes(dayOfWeek)) {
       for (let hour = 11; hour < 24; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    // Sunday: 5pm-11pm
     else if (dayOfWeek === 0) {
       for (let hour = 17; hour < 23; hour++) {
         slots.push(`${hour.toString().padStart(2, '0')}:00`);
         slots.push(`${hour.toString().padStart(2, '0')}:30`);
       }
     }
-    
+
     return slots;
   };
 
-
-  // 시작 시간과 duration으로 종료 시간 계산
   const calculateEndTime = (startTime: string, duration: string): string => {
     if (!startTime || !duration) return '';
-    
+
     const [hours, minutes] = startTime.split(':').map(Number);
     const durationMinutes = parseFloat(duration) * 60;
-    
-    // 시작 시간을 분 단위로 변환
+
     const startTotalMinutes = hours * 60 + minutes;
     const endTotalMinutes = startTotalMinutes + durationMinutes;
-    
-    // 24시간(1440분)을 넘어가면 다음날로 처리
+
     const endMinutes = endTotalMinutes % (24 * 60);
     const endHours = Math.floor(endMinutes / 60);
     const endMins = endMinutes % 60;
-    
+
     return `${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}`;
   };
 
-  // 선택한 시작 시간으로부터 예약 가능한 최대 duration 계산
   const calculateMaxDuration = (startTime: string): number => {
     if (!startTime) return 0;
-    
+
     const [hour, minute] = startTime.split(':').map(Number);
     const startMinutes = hour * 60 + minute;
-    
-    // 요일별 마감 시간 설정
+
     const dayOfWeek = selectedDate ? parseISO(selectedDate).getDay() : 0;
-    let closingHour = 23; // 기본값
+    let closingHour = 23;
     let closingMinute = 0;
-    
+
     if ([1, 2, 3].includes(dayOfWeek)) {
-      // 월~수: 8시까지 (20:00)
       closingHour = 20;
       closingMinute = 0;
     } else if (dayOfWeek === 4) {
-      // 목요일: 11시까지 (23:00)
       closingHour = 23;
       closingMinute = 0;
     } else if ([5, 6].includes(dayOfWeek)) {
-      // 금/토: 1시까지 (다음날 01:00) - 2시간 제한 적용
       closingHour = 1;
       closingMinute = 0;
     } else if (dayOfWeek === 0) {
-      // 일요일: 11시까지 (23:00)
       closingHour = 23;
       closingMinute = 0;
     }
-    
-    // 마감 시간까지의 시간 계산
+
     let closingMinutes = closingHour * 60 + closingMinute;
-    
-    // 금/토의 경우 자정을 넘어가므로 처리
+
     if ([5, 6].includes(dayOfWeek) && closingHour < 12) {
-      // 시작 시간이 자정 이전이면 마감 시간을 다음날로 계산
-      if (startMinutes >= 11 * 60) { // 11:00 이후 시작 (같은 날)
-        closingMinutes += 24 * 60; // 다음날 01:00
+      if (startMinutes >= 11 * 60) {
+        closingMinutes += 24 * 60;
       }
-      // 자정 이후 시작하는 경우는 generateTimeSlots에서 23:30까지만 제공하므로 고려하지 않음
     }
-    
-    // 시작 시간부터 마감 시간까지의 시간 계산
+
     let maxAvailableMinutes = closingMinutes - startMinutes;
-    
-    // 음수가 나오면 0으로 설정 (이미 마감 시간이 지난 경우)
-    // 단, 금/토의 경우 자정을 넘어가므로 음수 체크 제외
+
     if (!([5, 6].includes(dayOfWeek) && closingHour < 12 && startMinutes >= 11 * 60)) {
       if (maxAvailableMinutes < 0) {
         maxAvailableMinutes = 0;
       }
     }
-    
-    // Small 방인 경우: 각 방의 개별 사용 가능 시간을 확인
+
     if (selectedRoom === 'small' && roomAvailability) {
       let maxRoomDuration = 0;
-      
-      // 각 방(small 1, 2, 3)의 사용 가능 시간 확인
+
       ['small1', 'small2', 'small3'].forEach((roomId) => {
         const availableSlots = roomAvailability[roomId] || [];
-        
-        // 시작 시간이 포함된 사용 가능 구간 찾기
+
         availableSlots.forEach((slot) => {
           const [slotStartHour, slotStartMinute] = slot.startTime.split(':').map(Number);
           const [slotEndHour, slotEndMinute] = slot.endTime.split(':').map(Number);
           let slotStartMinutes = slotStartHour * 60 + slotStartMinute;
           let slotEndMinutes = slotEndHour * 60 + slotEndMinute;
-          
-          // 자정을 넘어가는 경우 처리
+
           if (slotEndMinutes < slotStartMinutes) {
             slotEndMinutes += 24 * 60;
           }
-          // 시작 시간도 자정 넘어가는 경우 처리
           if (slotStartHour < 6 && startMinutes >= 11 * 60) {
             slotStartMinutes += 24 * 60;
           }
           if (slotEndHour < 6 && startMinutes >= 11 * 60) {
             slotEndMinutes += 24 * 60;
           }
-          
-          // 시작 시간이 이 구간 안에 있는지 확인
+
           if (startMinutes >= slotStartMinutes && startMinutes < slotEndMinutes) {
-            // 이 방에서 사용 가능한 시간 계산
             const availableMinutes = slotEndMinutes - startMinutes;
             const availableHours = availableMinutes / 60;
             maxRoomDuration = Math.max(maxRoomDuration, availableHours);
           }
         });
       });
-      
-      // 각 방의 최대 사용 가능 시간과 마감 시간 중 작은 값 사용
+
       if (maxRoomDuration > 0) {
         maxAvailableMinutes = Math.min(maxAvailableMinutes, maxRoomDuration * 60);
       } else {
-        // 모든 방이 사용 중이면 0
         maxAvailableMinutes = 0;
       }
     } else {
-      // Large 방이거나 roomAvailability가 없는 경우: 기존 로직 사용
-      // busy 시간 고려 (구글 캘린더/DB 기준으로 방 타입이 꽉 찬 구간까지의 남은 시간만 허용)
       if (busyTimes.length > 0) {
         busyTimes.forEach((busy) => {
           const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
-          const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
           const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
-          const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
-          
-          // 시작 시간 이후에 처음 만나는 "꽉 찬" 구간의 시작 시각까지만 사용
+
           if (busyStartMinutes > startMinutes) {
             const availableMinutes = busyStartMinutes - startMinutes;
             maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
@@ -405,49 +399,42 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
         });
       }
     }
-    
-    // 시간으로 변환
+
     const maxHours = maxAvailableMinutes / 60;
-    
-    // 금/토는 2시간 제한
+
     if ([5, 6].includes(dayOfWeek)) {
       return Math.min(maxHours, 2);
     }
-    
-    // 최대 5시간 제한 (다른 요일)
+
     return Math.min(maxHours, 5);
   };
 
-  // 가능한 duration 옵션 생성
   const getAvailableDurations = (): number[] => {
     const startTime = watch('startTime');
     if (!startTime) return [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
-    
+
     const maxDuration = calculateMaxDuration(startTime);
     const durations: number[] = [];
-    
-    // 0.5시간(30분)부터 최대 duration까지 생성
+
     for (let i = 0.5; i <= maxDuration; i += 0.5) {
       durations.push(i);
     }
-    
-    return durations.length > 0 ? durations : [0.5, 1]; // 최소 1개는 있어야 함
+
+    return durations.length > 0 ? durations : [0.5, 1];
   };
 
-  // Duration 변경 핸들러
   const handleDurationChange = (duration: string) => {
     setValue('duration', duration);
-    
+
     const startTime = watch('startTime');
     if (startTime) {
       const endTime = calculateEndTime(startTime, duration);
       setValue('endTime', endTime);
-      
-      // 금요일/토요일 2시간 제한 확인
+
       if (selectedDate) {
         const selectedDateObj = parseISO(selectedDate);
         const dayOfWeek = selectedDateObj.getDay();
-        
+
         if ([5, 6].includes(dayOfWeek) && parseFloat(duration) > 2) {
           toast.error('Friday and Saturday reservations are limited to a maximum of 2 hours.', {
             duration: 4000,
@@ -462,23 +449,18 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     trigger('endTime');
   };
 
-  // Start Time 변경 핸들러
   const handleStartTimeChange = (startTime: string) => {
     setValue('startTime', startTime);
-    
-    // 기존 duration이 새로운 최대값을 초과하면 초기화
+
     const duration = watch('duration');
     if (duration) {
       const maxDuration = calculateMaxDuration(startTime);
       const currentDuration = parseFloat(duration);
-      
+
       if (currentDuration > maxDuration) {
-        // 최대값 초과하면 duration 초기화
         setValue('duration', '');
         setValue('endTime', '');
-        console.log(`⚠️ Duration reset: ${currentDuration}h exceeds max ${maxDuration}h for ${startTime}`);
       } else {
-        // 유효하면 endTime 재계산
         const endTime = calculateEndTime(startTime, duration);
         setValue('endTime', endTime);
         trigger('endTime');
@@ -487,25 +469,12 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     trigger('startTime');
   };
 
-  // 호환성을 위한 함수 (endTime 직접 선택은 더 이상 사용하지 않음)
-  const handleTimeChange = (field: 'startTime' | 'endTime', value: string) => {
-    if (field === 'startTime') {
-      handleStartTimeChange(value);
-    } else {
-      setValue(field, value);
-      trigger(field);
-    }
-  };
-
   const handleRoomSelection = (roomType: 'small' | 'large') => {
     setSelectedRoom(roomType);
-    setValue('selectedRoom', roomType as any);
-    // 방 타입 변경 시 busyTimes 초기화 (useEffect에서 자동으로 다시 가져옴)
+    setValue('selectedRoom', roomType as 'small' | 'large');
     setBusyTimes([]);
-    // 시간 선택도 초기화
     setValue('startTime', '');
     setValue('endTime', '');
-    // Auto-set guests based on room capacity
     if (roomType === 'small') {
       setValue('guests', Math.min(watchedGuests || 4, 4));
     } else {
@@ -515,17 +484,14 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
   const nextStep = async () => {
     let isValid = false;
-    
+
     if (currentStep === 1) {
-      // For step 1, only validate date
       isValid = selectedDate !== '';
     } else if (currentStep === 2) {
-      // For step 2, validate room, start time and duration
       const startTime = watch('startTime');
       const duration = watch('duration');
       isValid = selectedRoom !== null && startTime !== '' && duration !== '';
     } else if (currentStep === 3) {
-      // For step 3, validate required fields
       const name = watch('name') || '';
       const phone = watch('phone') || '';
       const email = watch('email') || '';
@@ -533,19 +499,15 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       const dob = watch('dob') || '';
       isValid = name !== '' && phone !== '' && email !== '' && guests > 0 && dob !== '';
     } else if (currentStep === 4) {
-      // For step 4, validate payment method only
-      const paymentMethod = watch('paymentMethod');
-      isValid = !!paymentMethod;
+      isValid = !!paymentBreakdown;
     } else if (currentStep === 5) {
-      // For step 5, validate checkboxes
       const termsAgreed = watch('termsAgreed');
       const depositNoticeAgreed = watch('depositNoticeAgreed');
       isValid = termsAgreed && depositNoticeAgreed;
     } else {
-      // For other steps, validate the form
       isValid = await trigger();
     }
-    
+
     if (isValid && currentStep < 5) {
       setCurrentStep(currentStep + 1);
     }
@@ -561,129 +523,163 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     onSubmit(data);
   };
 
-  return (
-    <div className="w-full px-0">
-      {/* Progress Steps */}
-      <div className="flex justify-center mb-8 lg:mb-12 xl:mb-16">
-        {[1, 2, 3, 4, 5].map((step) => (
-          <div key={step} className="flex items-center">
+  // Step Header Component
+  const StepHeader = () => (
+    <div className="border-b border-line pb-6 mb-8">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+        <div className="flex items-start gap-6">
+          <span className="font-display text-[48px] lg:text-[56px] text-red leading-none">
+            {stepConfig[currentStep - 1].num}
+          </span>
+          <div>
+            <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-1">
+              {stepConfig[currentStep - 1].kicker}
+            </div>
+            <h2 className="font-display font-medium text-[28px] lg:text-[32px]">
+              {stepConfig[currentStep - 1].title} <em className="font-normal">{stepConfig[currentStep - 1].titleItalic}</em>
+            </h2>
+          </div>
+        </div>
+
+        {/* Step Pills */}
+        <div className="flex gap-2">
+          {[1, 2, 3, 4, 5].map((step) => (
             <div
-              className={`w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 xl:w-16 xl:h-16 rounded-full border-2 flex items-center justify-center text-base sm:text-lg lg:text-xl xl:text-2xl font-semibold ${
-                step <= currentStep
-                  ? 'border-white bg-white text-black shadow-lg'
-                  : 'border-white/30 text-white/50'
+              key={step}
+              className={`w-10 h-10 flex items-center justify-center font-display font-medium text-[14px] border transition-colors ${
+                step === currentStep
+                  ? 'bg-ink text-bg border-ink'
+                  : step < currentStep
+                  ? 'text-ink border-line-2'
+                  : 'text-ink-3 border-line'
               }`}
             >
-              {step}
+              {String(step).padStart(2, '0')}
             </div>
-            {step < 5 && (
-              <div
-                className={`w-12 sm:w-16 lg:w-20 xl:w-24 h-0.5 mx-2 sm:mx-3 lg:mx-4 xl:mx-5 rounded-full ${
-                  step < currentStep ? 'bg-white' : 'bg-white/30'
-                }`}
-              />
-            )}
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
+    </div>
+  );
 
-      <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-6 lg:space-y-10">
+  return (
+    <div className="w-full">
+      <form onSubmit={handleSubmit(onFormSubmit)}>
         {/* Step 1: Date Selection */}
         {currentStep === 1 && (
-          <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl xl:text-5xl font-serif mb-4 sm:mb-6 lg:mb-8 text-center">Select Date</h2>
-            
-            {/* Calendar Header */}
-            <div className="flex justify-between items-center mb-4 sm:mb-6 lg:mb-8">
-              <button
-                type="button"
-                onClick={goToPreviousMonth}
-                className="p-2 sm:p-3 lg:p-4 rounded-lg bg-gray-700 text-white hover:bg-gray-600 transition-colors"
-              >
-                <svg className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-              
-              <h3 className="text-xl sm:text-2xl lg:text-3xl xl:text-4xl font-serif text-white">
-                {format(currentMonth, 'MMMM yyyy')}
-              </h3>
-              
-              <button
-                type="button"
-                onClick={goToNextMonth}
-                className="p-2 sm:p-3 lg:p-4 rounded-lg bg-gray-700 text-white hover:bg-gray-600 transition-colors"
-              >
-                <svg className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-            
-            {/* Calendar Grid */}
-            <div className="grid grid-cols-7 gap-2 sm:gap-3 lg:gap-4 xl:gap-5">
-              {/* Day Headers */}
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                <div key={day} className="text-center text-sm sm:text-base lg:text-lg xl:text-xl font-medium text-gray-400 py-2 sm:py-3 lg:py-4">
-                  {day}
-                </div>
-              ))}
-              
-              {/* Calendar Days */}
-              {generateCalendarDates().map((date) => {
-                const dateString = format(date, 'yyyy-MM-dd');
-                const isAvailable = isDateAvailable(date);
-                const isSelected = selectedDate === dateString;
-                const isCurrentMonth = isSameMonth(date, currentMonth);
-                const isBlocked = blockedDates.includes(dateString);
-                
-                return (
-                  <button
-                    key={dateString}
-                    type="button"
-                    onClick={() => handleDateSelect(date)}
-                    disabled={!isAvailable}
-                    className={`p-3 sm:p-4 lg:p-5 xl:p-6 rounded-lg text-center transition-all duration-200 min-h-[50px] sm:min-h-[60px] lg:min-h-[70px] xl:min-h-[80px] flex items-center justify-center relative ${
-                      isSelected
-                        ? 'bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-xl scale-105'
-                        : isBlocked && isCurrentMonth
-                        ? 'bg-red-900/50 text-red-300 cursor-not-allowed border border-red-500/50'
-                        : isAvailable && isCurrentMonth
-                        ? 'bg-gray-800 text-white hover:bg-gray-700 hover:scale-105 hover:shadow-lg'
-                        : isCurrentMonth
-                        ? 'bg-gray-900 text-gray-500 cursor-not-allowed'
-                        : 'bg-transparent text-gray-600'
-                    }`}
-                    title={isBlocked ? 'This date is blocked for reservations' : ''}
+          <div className="bg-paper border border-line p-6 lg:p-10">
+            <StepHeader />
+
+            <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-0 lg:gap-0">
+              {/* Left: Month Display */}
+              <div className="lg:border-r border-line lg:pr-10 pb-8 lg:pb-0 mb-8 lg:mb-0">
+                <div className="mb-10 lg:mb-12">
+                  <h3
+                    className="font-display font-medium leading-none whitespace-nowrap tracking-tight"
+                    style={{ fontSize: 'clamp(34px, 4.2vw, 60px)' }}
                   >
-                    <div className="text-sm sm:text-base lg:text-lg xl:text-xl font-medium">
-                      {format(date, 'd')}
-                    </div>
-                    {isBlocked && (
-                      <div className="absolute top-1 right-1 text-red-500 text-xs">✕</div>
-                    )}
+                    {format(currentMonth, 'MMMM')}<span className="text-red">,</span>
+                  </h3>
+                  <p className="font-display italic text-[18px] lg:text-[20px] text-ink-2 mt-6 lg:mt-8">
+                    {yearToWords(parseInt(format(currentMonth, 'yyyy'), 10))}
+                  </p>
+                </div>
+
+                <p className="font-sans text-[14px] text-ink-2 leading-[1.6] mb-8">
+                  Select your preferred date. Same-day reservations are welcome.
+                </p>
+
+                {/* Navigation Buttons */}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={goToPreviousMonth}
+                    className="w-11 h-11 border border-line-2 flex items-center justify-center hover:bg-ink hover:text-bg hover:border-ink transition-colors"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 19l-7-7 7-7" />
+                    </svg>
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={goToNextMonth}
+                    className="w-11 h-11 border border-line-2 flex items-center justify-center hover:bg-ink hover:text-bg hover:border-ink transition-colors"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: Calendar Grid */}
+              <div className="lg:pl-10">
+                {/* Day Headers */}
+                <div className="grid grid-cols-7 border-b border-line">
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                    <div key={day} className="py-3 text-center font-sans text-[10px] tracking-[0.24em] uppercase text-ink-3">
+                      {day}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Calendar Days */}
+                <div className="grid grid-cols-7">
+                  {generateCalendarDates().map((date, index) => {
+                    const dateString = format(date, 'yyyy-MM-dd');
+                    const isAvailable = isDateAvailable(date);
+                    const isSelected = selectedDate === dateString;
+                    const isCurrentMonth = isSameMonth(date, currentMonth);
+                    const isBlocked = blockedDates.includes(dateString);
+
+                    return (
+                      <button
+                        key={dateString}
+                        type="button"
+                        onClick={() => handleDateSelect(date)}
+                        disabled={!isAvailable}
+                        className={`h-[76px] p-3 border-b border-r border-line flex flex-col justify-between transition-colors ${
+                          index % 7 === 0 ? 'border-l-0' : ''
+                        } ${
+                          isSelected
+                            ? 'bg-ink text-bg'
+                            : isBlocked && isCurrentMonth
+                            ? 'bg-bg-2 text-ink-3 cursor-not-allowed'
+                            : isAvailable && isCurrentMonth
+                            ? 'bg-paper hover:bg-bg-2 cursor-pointer'
+                            : isCurrentMonth
+                            ? 'bg-bg-2 text-ink-3 cursor-not-allowed'
+                            : 'bg-bg-2 text-ink-3'
+                        }`}
+                      >
+                        <span className={`font-display text-[22px] ${isSelected ? 'text-bg' : isCurrentMonth && isAvailable ? 'text-ink' : 'text-ink-3'}`}>
+                          {format(date, 'd')}
+                        </span>
+                        {isCurrentMonth && (
+                          <span className={`font-sans text-[9px] tracking-[0.1em] uppercase ${isSelected ? 'text-bg/70' : 'text-ink-3'}`}>
+                            {isBlocked ? 'blocked' : isAvailable ? (isSelected ? 'selected' : 'open') : ''}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-            
-            {/* Available Dates Notice */}
-            <div className="mt-4 sm:mt-6 lg:mt-8 text-center">
-              <p className="text-sm sm:text-base lg:text-lg xl:text-xl text-gray-400">
-                Available dates are highlighted. Same-day reservations are welcome!
-              </p>
-            </div>
+
             {errors.date && (
-              <p className="text-red-400 text-sm sm:text-base mt-2 text-center">{errors.date.message}</p>
+              <p className="text-red text-sm mt-4">{errors.date.message}</p>
             )}
-            <div className="flex justify-center mt-5 sm:mt-6 lg:mt-8">
+
+            {/* Footer */}
+            <div className="flex justify-end mt-8 pt-6 border-t border-line">
               <button
                 type="button"
                 onClick={nextStep}
                 disabled={!selectedDate || isSubmitting}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-8 sm:px-10 lg:px-14 xl:px-16 py-3 sm:py-3.5 lg:py-4 xl:py-5 rounded-xl hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl xl:text-2xl disabled:opacity-50 disabled:cursor-not-allowed shadow-2xl hover:shadow-yellow-500/20 transform hover:scale-105"
+                className="bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center hover:bg-red transition-all hover:gap-5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next
+                Continue <span>→</span>
               </button>
             </div>
           </div>
@@ -691,156 +687,297 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
         {/* Step 2: Room & Time Selection */}
         {currentStep === 2 && (
-          <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Room & Time</h2>
-            
+          <div className="bg-paper border border-line p-6 lg:p-10">
+            <StepHeader />
+
             {/* Room Selection */}
-            <div className="mb-6 sm:mb-8 lg:mb-10">
-              <h3 className="text-lg sm:text-xl lg:text-2xl font-serif mb-4 sm:mb-6 lg:mb-8">Room Type</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 lg:gap-8">
-                <button
-                  type="button"
-                  onClick={() => handleRoomSelection('small')}
-                  className={`p-6 sm:p-8 lg:p-10 rounded-lg border text-left transition-all duration-200 hover:scale-105 ${
-                    selectedRoom === 'small'
-                      ? 'border-yellow-500 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
-                      : 'border-gray-600 hover:border-gray-500 bg-gray-800 hover:bg-gray-700'
-                  }`}
-                >
-                  <div className="font-medium text-lg sm:text-xl lg:text-2xl">Small Room</div>
-                  <div className="text-sm sm:text-base lg:text-lg opacity-70">1-8 people</div>
-                  <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$37/hour</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRoomSelection('large')}
-                  className={`p-6 sm:p-8 lg:p-10 rounded-lg border text-left transition-all duration-200 hover:scale-105 ${
-                    selectedRoom === 'large'
-                      ? 'border-yellow-500 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black shadow-lg'
-                      : 'border-gray-600 hover:border-gray-500 bg-gray-800 hover:bg-gray-700'
-                  }`}
-                >
-                  <div className="font-medium text-lg sm:text-xl lg:text-2xl">Large Room</div>
-                  <div className="text-sm sm:text-base lg:text-lg opacity-70">9-15 people</div>
-                  <div className="text-xl sm:text-2xl lg:text-3xl font-light mt-3 sm:mt-4">$47/hour</div>
-                </button>
+            <div className="mb-8">
+              <div className="flex justify-between items-center mb-3 pb-4 border-b border-line">
+                <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">Step 1 of 2</span>
+                <span className="font-display italic text-[18px]">Choose your room</span>
+              </div>
+              <p className="font-sans text-[14px] text-ink-2 mb-5 leading-[1.5]">
+                Pick the room that fits your group. Time slots appear after you select a room.
+              </p>
+
+              {/* Quick pick by group size */}
+              <div className="mb-5 p-4 bg-bg border border-line">
+                <p className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-3">Quick pick by guests</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleRoomSelection('small')}
+                    className={`flex-1 py-3 px-4 border text-left transition-colors ${
+                      selectedRoom === 'small'
+                        ? 'border-red bg-bg-2 ring-1 ring-red/30'
+                        : 'border-line bg-paper hover:bg-bg-2'
+                    }`}
+                  >
+                    <span className="font-display text-[16px] text-ink">1–8 guests</span>
+                    <span className="font-sans text-[12px] text-ink-2 block mt-0.5">→ Small room · $37/hr</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRoomSelection('large')}
+                    className={`flex-1 py-3 px-4 border text-left transition-colors ${
+                      selectedRoom === 'large'
+                        ? 'border-red bg-bg-2 ring-1 ring-red/30'
+                        : 'border-line bg-paper hover:bg-bg-2'
+                    }`}
+                  >
+                    <span className="font-display text-[16px] text-ink">9–15 guests</span>
+                    <span className="font-sans text-[12px] text-ink-2 block mt-0.5">→ Large room · $47/hr</span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-3 mb-3 text-center">or tap a room</p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    {
+                      id: 'small' as const,
+                      title: 'Small',
+                      rooms: 'Rooms 2, 3, 4',
+                      price: 37,
+                      guests: '1–8 guests',
+                      available: '3 rooms',
+                    },
+                    {
+                      id: 'large' as const,
+                      title: 'Large',
+                      rooms: 'Room 1',
+                      price: 47,
+                      guests: '9–15 guests',
+                      available: '1 room',
+                    },
+                  ] as const
+                ).map((room) => {
+                  const isSelected = selectedRoom === room.id;
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => handleRoomSelection(room.id)}
+                      aria-pressed={isSelected}
+                      className={`p-5 border-2 text-left transition-all ${
+                        isSelected
+                          ? 'border-red bg-bg-2 shadow-[0_0_0_1px_rgba(180,58,44,0.15)]'
+                          : 'border-line bg-paper hover:border-line-2 hover:bg-bg-2'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-4 mb-4">
+                        <div className="min-w-0">
+                          {isSelected && (
+                            <span className="inline-block font-sans text-[9px] tracking-[0.2em] uppercase text-red font-medium mb-2">
+                              Selected
+                            </span>
+                          )}
+                          <span className="block font-display font-bold text-[36px] sm:text-[40px] leading-none text-red">
+                            {room.title}
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-end gap-3 shrink-0">
+                          <div className="text-right">
+                            <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-3">{room.rooms}</div>
+                            <div className="font-display italic text-[17px] leading-tight mt-0.5">{room.title} Room</div>
+                          </div>
+                          <span
+                            className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition-colors ${
+                              isSelected ? 'border-red bg-red text-white' : 'border-line-2 bg-paper'
+                            }`}
+                            aria-hidden
+                          >
+                            {isSelected && (
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                              </svg>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="border-t pt-4 border-line">
+                        <div className="font-display font-medium text-[32px]">
+                          ${room.price}
+                          <span className="text-[16px] text-ink-2">/hr</span>
+                        </div>
+                        <p className="font-sans text-[13px] mt-2 text-ink-2">
+                          {room.guests} · {room.available}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Time Selection */}
-            <div className="mb-6 sm:mb-8 lg:mb-10">
-              <h3 className="text-lg sm:text-xl lg:text-2xl font-serif mb-4 sm:mb-6 lg:mb-8">Time</h3>
+            <div className={`mb-8 transition-opacity ${selectedRoom ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
+              <div className="flex justify-between items-center mb-4 pb-4 border-b border-line">
+                <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">Step 2 of 2</span>
+                <span className="font-display italic text-[18px]">Pick start time</span>
+              </div>
+
+              {!selectedRoom && (
+                <p className="font-sans text-[14px] text-ink-3 mb-4 p-4 bg-bg border border-line text-center">
+                  Select a room above to see available times.
+                </p>
+              )}
+
+              {selectedRoom && (
+                <p className="font-sans text-[14px] text-ink-2 mb-4">
+                  Showing times for your{' '}
+                  <span className="text-ink font-medium">{selectedRoom === 'small' ? 'Small' : 'Large'}</span> room
+                  {' · '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRoom(null);
+                      setBusyTimes([]);
+                      setValue('startTime', '');
+                      setValue('endTime', '');
+                      setValue('duration', '');
+                    }}
+                    className="text-red underline underline-offset-2 hover:text-red-2"
+                  >
+                    change room
+                  </button>
+                </p>
+              )}
+
+              <div className="mb-4 p-4 bg-bg-2 border border-line">
+                <p className="font-sans text-[14px] text-ink-2 leading-[1.6]">
+                  Reservations must be made at least{' '}
+                  <strong className="text-ink">{MIN_ADVANCE_BOOKING_HOURS} hours</strong> before your start time
+                  (Minnesota time). Need a room sooner? Call{' '}
+                  <a href="tel:+16123311260" className="text-red underline underline-offset-2 hover:text-red-2">
+                    (612) 331-1260
+                  </a>
+                  .
+                </p>
+              </div>
+
               {selectedDate && (() => {
                 const selectedDateObj = parseISO(selectedDate);
                 const dayOfWeek = selectedDateObj.getDay();
                 if ([5, 6].includes(dayOfWeek)) {
                   return (
-                    <div className="mb-4 sm:mb-6 lg:mb-8 space-y-2">
-                      <div className="p-3 sm:p-4 lg:p-5 bg-black/40 border border-white/20 rounded">
-                        <p className="text-white/80 text-sm sm:text-base lg:text-lg">
-                          Friday and Saturday reservations are limited to maximum 2 hours.
-                        </p>
-                      </div>
-                      <div className="p-3 sm:p-4 lg:p-5 bg-blue-900/20 border border-blue-500/30 rounded">
-                        <p className="text-blue-300 text-sm sm:text-base lg:text-lg">
-                          ℹ️ Friday & Saturday hours: 11:00 AM - 1:00 AM (next day). Time slots start from 11:00 AM.
-                        </p>
-                      </div>
+                    <div className="mb-4 p-4 bg-bg-2 border border-line">
+                      <p className="font-sans text-[14px] text-ink-2">
+                        Friday and Saturday reservations are limited to maximum 2 hours. Hours: 11:00 AM - 1:00 AM.
+                      </p>
                     </div>
                   );
                 }
                 return null;
               })()}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 lg:gap-8">
-                <div>
-                  <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">
-                    Start Time
-                    {loadingBusyTimes && (
-                      <span className="ml-2 text-xs text-gray-400">(Checking availability...)</span>
-                    )}
-                  </label>
-                  <select
-                    {...register('startTime')}
-                    onChange={(e) => handleStartTimeChange(e.target.value)}
-                    className="form-input w-full text-sm sm:text-base lg:text-lg"
-                    disabled={loadingBusyTimes}
-                  >
-                    <option value="">Select start time</option>
-                    {generateTimeSlots(selectedDate).map((time) => {
-                      const isBusy = isTimeSlotBusy(time);
-                      return (
-                        <option 
-                          key={time} 
-                          value={time}
-                          disabled={isBusy}
-                          className={isBusy ? 'text-gray-400' : ''}
-                        >
-                          {time} {isBusy ? '(Unavailable)' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  {errors.startTime && (
-                    <p className="text-red-400 text-sm mt-1">{errors.startTime.message}</p>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">
-                    Duration
-                    {selectedDate && (() => {
-                      const selectedDateObj = parseISO(selectedDate);
-                      const dayOfWeek = selectedDateObj.getDay();
-                      if ([5, 6].includes(dayOfWeek)) {
-                        return <span className="ml-2 text-xs text-yellow-400">(Max 2 hours for Fri/Sat)</span>;
-                      }
-                      return null;
-                    })()}
-                  </label>
-                  <select
-                    {...register('duration')}
-                    onChange={(e) => handleDurationChange(e.target.value)}
-                    className="form-input w-full text-sm sm:text-base lg:text-lg"
-                    disabled={!watch('startTime')}
-                  >
-                    <option value="">Select duration</option>
-                    {getAvailableDurations().map((duration) => (
-                      <option key={duration} value={duration}>
-                        {duration} {duration === 1 ? 'hour' : 'hours'}
-                      </option>
-                    ))}
-                  </select>
-                  {watch('startTime') && (
-                    <p className="text-xs sm:text-sm text-white/50 mt-2">
-                      Maximum available: {calculateMaxDuration(watch('startTime'))} hours
-                    </p>
-                  )}
-                  {errors.duration && (
-                    <p className="text-red-400 text-sm mt-1">{errors.duration.message}</p>
-                  )}
-                  {watch('startTime') && watch('duration') && (
-                    <p className="text-sm text-gray-400 mt-2">
-                      End time: <span className="text-white font-medium">{calculateEndTime(watch('startTime'), watch('duration'))}</span>
-                    </p>
-                  )}
-                </div>
+
+              {loadingBusyTimes && (
+                <div className="text-ink-2 text-sm mb-4">Checking availability...</div>
+              )}
+
+              {/* Time Slots Grid */}
+              <div className="grid grid-cols-4 lg:grid-cols-8 gap-px bg-line">
+                {generateTimeSlots(selectedDate).map((time) => {
+                  const blockReason = getTimeSlotBlockReason(time);
+                  const isDisabled = blockReason !== null;
+                  const isSelected = watch('startTime') === time;
+
+                  return (
+                    <button
+                      key={time}
+                      type="button"
+                      onClick={() => !isDisabled && handleStartTimeChange(time)}
+                      disabled={isDisabled}
+                      className={`py-4 px-2 text-center transition-colors ${
+                        isSelected
+                          ? 'bg-bg-2 ring-1 ring-line-2'
+                          : isDisabled
+                          ? 'bg-paper text-ink-3 cursor-not-allowed'
+                          : 'bg-paper hover:bg-bg-2'
+                      }`}
+                    >
+                      <span className="font-display text-[17px] tabular-nums">{formatTimeSlotLabel(time)}</span>
+                      {blockReason === 'busy' && (
+                        <span className="block font-sans text-[9px] tracking-[0.1em] uppercase text-ink-3 mt-1">· busy</span>
+                      )}
+                      {blockReason === 'past' && (
+                        <span className="block font-sans text-[9px] tracking-[0.1em] uppercase text-ink-3 mt-1">· past</span>
+                      )}
+                      {blockReason === 'too_soon' && (
+                        <span className="block font-sans text-[9px] tracking-[0.1em] uppercase text-ink-3 mt-1">· too soon</span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+              {errors.startTime && (
+                <p className="text-red text-sm mt-2">{errors.startTime.message}</p>
+              )}
             </div>
 
-            <div className="flex justify-between mt-8 sm:mt-10 lg:mt-12">
+            {/* Duration Selection */}
+            <div className={`mb-8 transition-opacity ${selectedRoom ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
+              <div className="flex justify-between items-center mb-4 pb-4 border-b border-line">
+                <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">Duration</span>
+                <span className="font-display italic text-[18px]">How long?</span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {getAvailableDurations().map((duration) => {
+                  const isSelected = watch('duration') === String(duration);
+                  return (
+                    <button
+                      key={duration}
+                      type="button"
+                      onClick={() => handleDurationChange(String(duration))}
+                      disabled={!watch('startTime')}
+                      className={`px-6 py-3 border transition-colors ${
+                        isSelected
+                          ? 'bg-bg-2 border-line-2'
+                          : 'bg-paper border-line hover:bg-bg-2 hover:border-line-2'
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                      <span className="font-display text-[17px]">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {watch('startTime') && (
+                <p className="font-sans text-[14px] text-ink-2 mt-3">
+                  Maximum available: {calculateMaxDuration(watch('startTime'))} hours
+                </p>
+              )}
+
+              {watch('startTime') && watch('duration') && (
+                <p className="font-sans text-[14px] text-ink-2 mt-2">
+                  End time: <span className="text-ink font-medium">{formatTimeSlotLabel(calculateEndTime(watch('startTime'), watch('duration')))}</span>
+                </p>
+              )}
+
+              {errors.duration && (
+                <p className="text-red text-sm mt-2">{errors.duration.message}</p>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex justify-between items-center mt-8 pt-6 border-t border-line">
               <button
                 type="button"
                 onClick={prevStep}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="font-sans text-[14px] text-ink-2 hover:text-ink transition-colors"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="button"
                 onClick={nextStep}
-                disabled={!selectedRoom || isSubmitting}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!selectedRoom || !watch('startTime') || !watch('duration') || isSubmitting}
+                className="bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center hover:bg-red transition-all hover:gap-5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next
+                Continue <span>→</span>
               </button>
             </div>
           </div>
@@ -848,52 +985,50 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
         {/* Step 3: Guest Information */}
         {currentStep === 3 && (
-          <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Guest Information</h2>
-            
-            <div className="space-y-4 sm:space-y-6 lg:space-y-8">
+          <div className="bg-paper border border-line p-6 lg:p-10">
+            <StepHeader />
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-6">
+              {/* Full Name */}
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Full Name *</label>
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Full Name *</label>
                 <input
                   {...register('name')}
-                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  className="w-full bg-paper border border-line p-4 font-display text-[18px] placeholder:italic placeholder:text-ink-3 focus:border-ink focus:outline-none transition-colors"
                   placeholder="Enter your full name"
                 />
-                {errors.name && (
-                  <p className="text-red-400 text-sm mt-1">{errors.name.message}</p>
-                )}
+                {errors.name && <p className="text-red text-sm mt-1">{errors.name.message}</p>}
               </div>
 
+              {/* Phone */}
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Phone Number *</label>
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Phone Number *</label>
                 <input
                   {...register('phone')}
-                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  className="w-full bg-paper border border-line p-4 font-display text-[18px] placeholder:italic placeholder:text-ink-3 focus:border-ink focus:outline-none transition-colors"
                   placeholder="(612) 331-1260"
                 />
-                {errors.phone && (
-                  <p className="text-red-400 text-sm mt-1">{errors.phone.message}</p>
-                )}
+                {errors.phone && <p className="text-red text-sm mt-1">{errors.phone.message}</p>}
               </div>
 
+              {/* Email */}
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Email *</label>
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Email *</label>
                 <input
                   {...register('email')}
                   type="email"
-                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  className="w-full bg-paper border border-line p-4 font-display text-[18px] placeholder:italic placeholder:text-ink-3 focus:border-ink focus:outline-none transition-colors"
                   placeholder="your@email.com"
                 />
-                {errors.email && (
-                  <p className="text-red-400 text-sm mt-1">{errors.email.message}</p>
-                )}
+                {errors.email && <p className="text-red text-sm mt-1">{errors.email.message}</p>}
               </div>
 
+              {/* Party Size */}
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Number of Guests *</label>
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Party Size *</label>
                 <select
                   {...register('guests', { valueAsNumber: true })}
-                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  className="w-full bg-paper border border-line p-4 font-display text-[18px] focus:border-ink focus:outline-none transition-colors"
                 >
                   {Array.from({ length: selectedRoom === 'small' ? 8 : 15 }, (_, i) => i + 1).map((num) => (
                     <option key={num} value={num}>
@@ -901,323 +1036,200 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                     </option>
                   ))}
                 </select>
-                {errors.guests && (
-                  <p className="text-red-400 text-sm mt-1">{errors.guests.message}</p>
-                )}
+                {errors.guests && <p className="text-red text-sm mt-1">{errors.guests.message}</p>}
               </div>
 
+              {/* Date of Birth */}
               <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Date of Birth *</label>
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Date of Birth *</label>
                 <input
                   {...register('dob')}
                   type="date"
-                  className="form-input w-full text-sm sm:text-base lg:text-lg"
+                  className="w-full bg-paper border border-line p-4 font-display text-[18px] focus:border-ink focus:outline-none transition-colors"
                 />
-                {errors.dob && (
-                  <p className="text-red-400 text-sm mt-1">{errors.dob.message}</p>
-                )}
+                {errors.dob && <p className="text-red text-sm mt-1">{errors.dob.message}</p>}
               </div>
 
-              <div>
-                <label className="block text-sm sm:text-base lg:text-lg mb-2 sm:mb-3">Special Requests</label>
+              {/* Notes - Full Width */}
+              <div className="lg:col-span-2">
+                <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Special Requests</label>
                 <textarea
                   {...register('notes')}
-                  className="form-input w-full h-32 sm:h-36 lg:h-40 resize-none text-sm sm:text-base lg:text-lg"
+                  rows={4}
+                  className="w-full bg-paper border border-line p-4 font-sans text-[14px] leading-[1.5] placeholder:text-ink-3 focus:border-ink focus:outline-none transition-colors resize-none"
                   placeholder="Any special requests or notes..."
                 />
               </div>
+
+              {/* Important Notice - Full Width */}
+              <div className="lg:col-span-2">
+                <div className="bg-bg-2 border border-line p-5">
+                  <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-red mb-3">Important Notice</div>
+                  <ul className="font-sans text-[13px] text-ink-2 leading-[1.6] space-y-2 list-disc pl-5">
+                    <li>
+                      All information you provide is collected solely to verify your identity at the time of your reservation and will not be used for any other purpose.
+                    </li>
+                    <li>
+                      Providing inaccurate or incomplete information may result in your reservation request being denied or cancelled without notice.
+                    </li>
+                  </ul>
+                </div>
+              </div>
             </div>
 
-            <div className="flex justify-between mt-8 sm:mt-10 lg:mt-12">
+            {/* Footer */}
+            <div className="flex justify-between items-center mt-8 pt-6 border-t border-line">
               <button
                 type="button"
                 onClick={prevStep}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="font-sans text-[14px] text-ink-2 hover:text-ink transition-colors"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="button"
                 onClick={nextStep}
                 disabled={isSubmitting}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center hover:bg-red transition-all hover:gap-5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next
+                Continue <span>→</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Step 4: Payment Method Selection */}
+        {/* Step 4: Review & Confirm */}
         {currentStep === 4 && (
-          <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Select Payment Method</h2>
-            
-            {/* Reservation Summary */}
-            <div className="bg-black/30 border border-white/20 rounded-lg p-4 sm:p-6 lg:p-8 mb-6 sm:mb-8 lg:mb-10">
-              <h3 className="font-medium text-lg sm:text-xl lg:text-2xl mb-4 sm:mb-6">Reservation Summary</h3>
-              
-              {/* 예약 정보 */}
-              <div className="space-y-3 sm:space-y-4 text-sm sm:text-base lg:text-lg mb-6 sm:mb-8">
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Date:</span>
-                  <span className="font-medium">{selectedDate && format(parseISO(selectedDate), 'EEEE, MMMM dd, yyyy')}</span>
-                </div>
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Time:</span>
-                  <span className="font-medium">{watch('startTime')} - {watch('endTime')}</span>
-                </div>
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Duration:</span>
-                  <span className="font-medium">{watch('duration')} {watch('duration') === '1' ? 'hour' : 'hours'}</span>
-                </div>
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Room:</span>
-                  <span className="font-medium">{selectedRoom === 'small' ? 'Small Room' : 'Large Room'}</span>
-                </div>
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Guests:</span>
-                  <span className="font-medium">{watch('guests')} {watch('guests') === 1 ? 'guest' : 'guests'}</span>
-                </div>
-                <div className="flex justify-between items-center pb-3 border-b border-white/10">
-                  <span className="text-white/70">Name:</span>
-                  <span className="font-medium">{watch('name')}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-white/70">Phone:</span>
-                  <span className="font-medium">{watch('phone')}</span>
+          <div className="bg-paper border border-line p-6 lg:p-10">
+            <StepHeader />
+
+            <div className="mb-8 p-5 bg-red/[0.06] border-2 border-red">
+              <p className="font-sans text-[10px] tracking-[0.24em] uppercase text-red mb-2">
+                Submit before you pay
+              </p>
+              <p className="font-sans text-[14px] text-ink leading-[1.6]">
+                <strong>Do not send your deposit yet.</strong> Complete the next step and submit your reservation first.
+                Payment instructions will appear on the confirmation screen after you submit.
+              </p>
+              <p className="font-sans text-[13px] text-ink-2 mt-2 leading-[1.6]">
+                Sending payment before submitting will <strong className="text-ink">not</strong> create a reservation — we will not be able to match your payment to a booking.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+              {/* Left: Summary */}
+              <div>
+                <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-4">Reservation Summary</div>
+
+                <div className="space-y-0">
+                  {[
+                    { label: 'Date', value: selectedDate && format(parseISO(selectedDate), 'EEEE, MMMM dd, yyyy') },
+                    { label: 'Time', value: `${formatTimeSlotLabel(watch('startTime'))} - ${formatTimeSlotLabel(watch('endTime'))}` },
+                    { label: 'Room', value: selectedRoom === 'small' ? 'Small Room' : 'Large Room' },
+                    { label: 'Guests', value: `${watch('guests')} ${watch('guests') === 1 ? 'guest' : 'guests'}` },
+                    { label: 'Name', value: watch('name') },
+                    { label: 'Phone', value: watch('phone') },
+                  ].map((item, i) => (
+                    <div key={i} className="grid grid-cols-[130px_1fr] py-3 border-b border-line">
+                      <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">{item.label}</span>
+                      <span className="font-display text-[18px]">{item.value}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              {/* 예약금 및 총 금액 계산 및 표시 */}
-              {watch('duration') && selectedRoom && (() => {
-                const duration = parseFloat(watch('duration') || '0');
-                const pricePerHour = selectedRoom === 'small' ? 37 : 47;
-                const totalPrice = duration * pricePerHour;
-                
-                // 예약금 계산 (시간당 세금 포함 금액)
-                // Large: $20 + 9.03% tax = $21.81 per hour
-                // Small: $10 + 9.03% tax = $10.90 per hour
-                const depositPerHourWithTax = selectedRoom === 'small' ? 10.90 : 21.81;
-                const depositAmount = depositPerHourWithTax * duration;
-                
-                return (
-                  <div className="space-y-4">
-                    {/* 예약금 섹션 */}
-                    <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 shadow-lg">
-                      <div className="mb-4">
-                        <h4 className="text-base sm:text-lg lg:text-xl font-semibold text-white">Deposit Required</h4>
+              {/* Right: Totals */}
+              <div>
+                <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-4">Payment Details</div>
+
+                {paymentBreakdown && (() => {
+                  const { pricePerHour, totalPrice, depositAmount, dueAtVenue } = paymentBreakdown;
+                  const duration = parseFloat(watchedDuration || '0');
+
+                  return (
+                    <>
+                      <div className="space-y-0">
+                        {[
+                          { label: 'Hourly rate', value: `$${pricePerHour}` },
+                          { label: 'Duration', value: `${duration} ${duration === 1 ? 'hour' : 'hours'}` },
+                          { label: 'Room total', value: `$${totalPrice.toFixed(2)}` },
+                        ].map((item, i) => (
+                          <div key={i} className="grid grid-cols-[130px_1fr] py-3 border-b border-line">
+                            <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">{item.label}</span>
+                            <span className="font-display text-[18px]">{item.value}</span>
+                          </div>
+                        ))}
                       </div>
-                      <div className="space-y-2 mb-4">
-                        <div className="flex justify-between items-center">
-                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Deposit per hour (includes 9.03% tax):</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium">${depositPerHourWithTax.toFixed(2)}/hour</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
-                        </div>
-                      </div>
-                      <div className="pt-4 border-t-2 border-white/20">
-                        <div className="flex justify-between items-center">
-                          <span className="text-base sm:text-lg lg:text-xl font-semibold text-white">Deposit Amount:</span>
-                          <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white">
+
+                      <div className="mt-5 p-5 bg-bg-2 border border-line">
+                        <p className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-1">
+                          Deposit — due after you submit
+                        </p>
+                        <p className="font-sans text-[13px] text-ink-2 mb-4 leading-[1.5]">
+                          After submitting, send <strong className="text-ink">exactly this amount</strong> via Venmo or Zelle within 12 hours to secure your reservation.
+                        </p>
+                        <div className="flex justify-between items-end gap-4">
+                          <p className="font-sans text-[12px] text-ink-3 leading-[1.5]">
+                            Includes tax on deposit
+                            <br />
+                            <span className="text-ink-2">(≈30% of room total)</span>
+                          </p>
+                          <span className="font-display font-medium text-[36px] text-ink leading-none shrink-0">
                             ${depositAmount.toFixed(2)}
                           </span>
                         </div>
-                        <div className="mt-3 bg-black/40 border border-white/20 rounded p-2">
-                          <p className="text-xs sm:text-sm text-white/80">
-                            This deposit must be paid within <strong>6 hours</strong> to secure your reservation. 
-                            Your reservation will be approved after we confirm the deposit payment.
-                          </p>
-                        </div>
                       </div>
-                    </div>
 
-                    {/* 총 금액 섹션 */}
-                    <div className="bg-gradient-to-r from-yellow-500/20 to-yellow-600/20 border border-yellow-500/30 rounded-lg p-4 sm:p-5 lg:p-6">
-                      <h4 className="text-base sm:text-lg lg:text-xl font-semibold mb-4 text-yellow-300">Total Amount (Pay at Venue)</h4>
-                      <div className="space-y-2 mb-4">
-                        <div className="flex justify-between items-center">
-                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Price per hour:</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium">${pricePerHour}/hour</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Duration:</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium">{duration} {duration === 1 ? 'hour' : 'hours'}</span>
-                        </div>
-                        <div className="flex justify-between items-center pt-2 border-t border-yellow-500/20">
-                          <span className="text-sm sm:text-base lg:text-lg text-white/80">Subtotal:</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium">${totalPrice.toFixed(2)}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-red-300">
-                          <span className="text-sm sm:text-base lg:text-lg">Deposit (already paid):</span>
-                          <span className="text-sm sm:text-base lg:text-lg font-medium line-through">-${depositAmount.toFixed(2)}</span>
-                        </div>
-                      </div>
-                      <div className="pt-4 border-t-2 border-yellow-500/40">
-                        <div className="flex justify-between items-center mb-2">
-                          <span className="text-base sm:text-lg lg:text-xl font-semibold text-white">Amount to Pay at Venue:</span>
-                          <span className="text-2xl sm:text-3xl lg:text-4xl font-bold text-yellow-400">
-                            ${(totalPrice - depositAmount).toFixed(2)} +tax
-                          </span>
-                        </div>
-                        <div className="bg-black/40 border border-white/20 rounded p-2 mt-3">
-                          <p className="text-xs sm:text-sm text-white/80">
-                            <strong>Note:</strong> You have already paid ${depositAmount.toFixed(2)} as deposit. 
-                            You only need to pay the remaining ${(totalPrice - depositAmount).toFixed(2)} at the venue.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Payment Instructions */}
-            {watch('duration') && selectedRoom && (() => {
-              const duration = parseFloat(watch('duration') || '0');
-              // 예약금 계산 (시간당 세금 포함 금액)
-              const depositPerHourWithTax = selectedRoom === 'small' ? 10.90 : 21.81;
-              const depositAmount = depositPerHourWithTax * duration;
-              
-              return (
-                <div className="mb-6 sm:mb-8 lg:mb-10">
-                  <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Payment Instructions</h3>
-                  <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 mb-4 shadow-lg">
-                    <div className="mb-4">
-                      <p className="text-sm sm:text-base lg:text-lg text-white/90">
-                        Please send a deposit of <span className="font-bold text-white text-lg sm:text-xl">${depositAmount.toFixed(2)}</span> via Venmo or Zelle to secure your reservation.
-                      </p>
-                    </div>
-                    
-                    {/* Payment Method Selection */}
-                    <div className="mb-4">
-                      <label className="block text-sm sm:text-base lg:text-lg text-white/90 mb-3 font-semibold">
-                        Select payment method: <span className="text-red-400">*</span>
-                      </label>
-                      {errors.paymentMethod && (
-                        <p className="text-red-400 text-xs sm:text-sm mb-2">{errors.paymentMethod.message}</p>
-                      )}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedPaymentMethod('venmo');
-                            setValue('paymentMethod', 'venmo');
-                          }}
-                          className={`p-5 rounded-xl border-2 transition-all transform hover:scale-105 ${
-                            selectedPaymentMethod === 'venmo'
-                              ? 'border-white bg-white/10 shadow-lg'
-                              : 'border-white/20 bg-black/30 hover:border-white/40'
-                          }`}
-                        >
-                          <div className="flex flex-col items-center">
-                            <h4 className={`font-semibold text-lg ${
-                              selectedPaymentMethod === 'venmo' ? 'text-white' : 'text-white/70'
-                            }`}>Venmo</h4>
-                          </div>
-                        </button>
-                        
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedPaymentMethod('zelle');
-                            setValue('paymentMethod', 'zelle');
-                          }}
-                          className={`p-5 rounded-xl border-2 transition-all transform hover:scale-105 ${
-                            selectedPaymentMethod === 'zelle'
-                              ? 'border-white bg-white/10 shadow-lg'
-                              : 'border-white/20 bg-black/30 hover:border-white/40'
-                          }`}
-                        >
-                          <div className="flex flex-col items-center">
-                            <h4 className={`font-semibold text-lg ${
-                              selectedPaymentMethod === 'zelle' ? 'text-white' : 'text-white/70'
-                            }`}>Zelle</h4>
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-                    
-                    {/* Venmo Payment Details */}
-                    {selectedPaymentMethod === 'venmo' && (
-                      <div className="bg-black/30 rounded-xl p-5 border-2 border-white/20 mb-4 shadow-lg animate-in fade-in duration-300">
-                        <div className="mb-4">
-                          <h4 className="font-semibold text-white text-xl">Venmo Payment</h4>
-                        </div>
-                        <div className="space-y-3 bg-black/20 rounded-lg p-4">
+                      <div className="mt-4 pt-4 border-t border-line">
+                        <div className="flex justify-between items-start gap-4">
                           <div>
-                            <p className="text-sm text-white/70 mb-2">Send to:</p>
-                            <a 
-                              href="https://account.venmo.com/u/koreamn" 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="text-xl font-mono text-white hover:text-white/80 underline block mb-2 transition-colors"
-                            >
-                              @koreamn
-                            </a>
-                            <p className="text-xs text-white/50">
-                              or visit: <a href="https://account.venmo.com/u/koreamn" target="_blank" rel="noopener noreferrer" className="text-white/70 hover:text-white underline">venmo.com/u/koreamn</a>
+                            <span className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2">
+                              Due at venue
+                            </span>
+                            <p className="font-sans text-[12px] text-ink-3 mt-1 leading-[1.5]">
+                              Remaining balance · pay when you arrive
                             </p>
                           </div>
-                          <div className="pt-3 border-t border-white/10">
-                            <div className="bg-black/40 border border-white/20 rounded-lg p-3">
-                              <p className="text-xs text-white/80">
-                                <strong>Important:</strong> Include your name and reservation date ({selectedDate && format(parseISO(selectedDate), 'MMM dd, yyyy')}) in the payment note.
-                              </p>
-                            </div>
-                          </div>
+                          <span className="font-display text-[22px] text-ink-2 shrink-0">
+                            ${dueAtVenue.toFixed(2)} + tax
+                          </span>
                         </div>
+                        <p className="font-sans text-[11px] text-ink-3 mt-3 leading-[1.5]">
+                          This is <strong className="text-ink-2">not</strong> your deposit. Your deposit (${depositAmount.toFixed(2)}) is paid separately and is already deducted from the room total above.
+                        </p>
                       </div>
-                    )}
-                    
-                    {/* Zelle Payment Details */}
-                    {selectedPaymentMethod === 'zelle' && (
-                      <div className="bg-black/30 rounded-xl p-5 border-2 border-white/20 mb-4 shadow-lg animate-in fade-in duration-300">
-                        <div className="flex flex-col items-center">
-                          <div className="bg-white p-4 rounded-xl mb-3 shadow-lg">
-                            <Image 
-                              src="/zelle-qr.png?v=2" 
-                              alt="Zelle QR Code - Scan with your banking app to pay SUHYA LLC" 
-                              width={192}
-                              height={192}
-                              className="w-48 h-48 mx-auto"
-                              unoptimized
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    
-                    <div className="bg-black/40 border-2 border-white/20 rounded-lg p-3 mt-4 shadow-lg">
-                      <p className="text-xs sm:text-sm text-white/80">
-                        <strong>Important:</strong> You must send the deposit payment within <strong>6 hours</strong> of making your reservation. 
-                        Your reservation will remain pending until we confirm your deposit payment. 
-                        Reservations without payment within 6 hours will be automatically cancelled.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
 
-            <div className="flex flex-col sm:flex-row justify-between gap-4 sm:gap-6 lg:gap-8 mt-6 sm:mt-8 lg:mt-10">
+            <div className="mt-8 p-5 bg-bg-2 border border-line">
+              <div className="font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-3">What happens next</div>
+              <ol className="font-sans text-[13px] text-ink-2 leading-[1.7] space-y-2 list-decimal pl-5">
+                <li>Continue to review our terms and submit your reservation.</li>
+                <li>On the confirmation screen, choose Venmo or Zelle and send your deposit.</li>
+                <li>Include your name and reservation date in the payment memo.</li>
+                <li>We&apos;ll confirm your booking once your deposit is verified.</li>
+              </ol>
+            </div>
+
+            {/* Footer */}
+            <div className="flex justify-between items-center mt-8 pt-6 border-t border-line">
               <button
                 type="button"
                 onClick={prevStep}
-                className="bg-gradient-to-r from-gray-600 to-gray-700 text-white px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-gray-500 hover:to-gray-600 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+                className="font-sans text-[14px] text-ink-2 hover:text-ink transition-colors"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="button"
                 onClick={nextStep}
-                disabled={!selectedPaymentMethod || isSubmitting}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!paymentBreakdown || isSubmitting}
+                className="bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center hover:bg-red transition-all hover:gap-5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next
+                Continue to terms <span>→</span>
               </button>
             </div>
           </div>
@@ -1225,109 +1237,149 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
 
         {/* Step 5: Terms & Conditions */}
         {currentStep === 5 && (
-          <div className="card">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif mb-6 sm:mb-8 lg:mb-10">Terms & Conditions</h2>
-            
-            {/* Deposit Payment Notice */}
-            <div className="mb-6 sm:mb-8 lg:mb-10">
-              <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Important Notice - Deposit Payment</h3>
-              <div className="bg-black/30 border-2 border-white/20 rounded-lg p-4 sm:p-5 lg:p-6 mb-4 shadow-lg">
-                <div className="text-xs sm:text-sm lg:text-base text-white/90 space-y-4">
-                  <div>
-                    <p className="font-semibold text-white text-base sm:text-lg mb-3">Please read carefully before making your deposit payment:</p>
-                  </div>
-                  <div className="bg-black/40 rounded-lg p-4 space-y-3">
-                    <div>
-                      <p className="font-semibold text-white/90 mb-2">Payment Requirements:</p>
-                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
-                        <li>You <strong>must</strong> include your name and reservation date in the payment note/memo.</li>
-                        <li>Without proper identification in the payment, we cannot match your deposit to your reservation.</li>
-                        <li>Please keep your payment confirmation/receipt for your records.</li>
-                      </ul>
-                    </div>
-                    
-                    <div className="pt-3 border-t border-white/10">
-                      <p className="font-semibold text-white/90 mb-2">Deposit Payment Deadline:</p>
-                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
-                        <li>You <strong>must</strong> send the deposit payment within <strong>6 hours</strong> of making your reservation.</li>
-                        <li>Reservations without deposit payment within 6 hours will be <strong>automatically cancelled</strong>.</li>
-                        <li>Your reservation will remain pending until we confirm the deposit payment.</li>
-                      </ul>
-                    </div>
-                    
-                    <div className="pt-3 border-t border-white/10">
-                      <p className="font-semibold text-white/90 mb-2">Cancellation Policy:</p>
-                      <ul className="list-disc list-inside space-y-1.5 ml-2 text-white/70">
-                        <li>Cancellations must be made at least <strong>12 hours before</strong> your reservation time via email.</li>
-                        <li>If you cancel <strong>12 hours or more</strong> before your reservation time, your deposit will be <strong>fully refunded</strong>.</li>
-                        <li>If you cancel <strong>less than 12 hours</strong> before your reservation time, your deposit will <strong>NOT be refunded</strong>.</li>
-                        <li>No-shows will result in <strong>forfeiture of the deposit</strong>.</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5 bg-black/40 border border-white/20 rounded-lg p-4">
-                <input
-                  {...register('depositNoticeAgreed')}
-                  type="checkbox"
-                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
-                />
-                <span className="text-sm sm:text-base lg:text-lg">
-                  I understand and acknowledge the deposit payment notice above. I will include my name and reservation date in the payment note/memo. *
-                </span>
-              </label>
-              {errors.depositNoticeAgreed && (
-                <p className="text-red-400 text-xs sm:text-sm lg:text-base mt-2">{errors.depositNoticeAgreed.message}</p>
-              )}
-            </div>
+          <div className="bg-paper border border-line p-6 lg:p-10">
+            <StepHeader />
 
-            {/* Terms and Conditions */}
-            <div className="mb-6 sm:mb-8 lg:mb-10">
-              <h3 className="font-medium mb-3 sm:mb-4 lg:mb-6 text-base sm:text-lg lg:text-xl">Terms & Conditions</h3>
-              <div className="text-xs sm:text-sm lg:text-base text-white/70 space-y-2 sm:space-y-3 max-h-32 sm:max-h-40 lg:max-h-48 overflow-y-auto border border-white/20 rounded-lg p-3 sm:p-4 lg:p-5 bg-black/20">
-                <p>• A deposit is required to secure your reservation and must be paid within 6 hours.</p>
-                <p>• By making a reservation, you agree to our terms and conditions.</p>
-                <p>• You are responsible for any damages or cleaning fees.</p>
-                <p>• Cancellations must be made at least 12 hours before your reservation time via email for deposit refund.</p>
-                <p>• Same-day bookings are only accepted by phone.</p>
-                <p>• All reservations require deposit confirmation before approval.</p>
-                <p>• No outside food or drinks allowed.</p>
-                <p>• Management reserves the right to refuse service.</p>
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.4fr] gap-10">
+              {/* Left Lead */}
+              <div>
+                <h3 className="font-display italic text-[26px] text-red mb-4">Before you submit</h3>
+                <p className="font-sans text-[14px] text-ink-2 leading-[1.6]">
+                  Please read and acknowledge our deposit payment policy and terms of service.
+                  After you submit, you&apos;ll be taken to a confirmation screen with payment instructions.
+                </p>
+              </div>
+
+              {/* Right List */}
+              <div className="space-y-6">
+                {/* Deposit & Payment */}
+                <div>
+                  <h4 className="font-display italic text-[22px] text-red mb-3">Deposit & payment</h4>
+                  <ul className="space-y-2">
+                    {[
+                      'Include your name and reservation date in the payment note/memo.',
+                      'Deposit must be sent within 12 hours of making your reservation.',
+                      'Reservations without payment within 12 hours will be automatically cancelled.',
+                      'Please double-check the recipient account (Venmo @koreamn / Zelle SUHYA LLC) before sending. We are not responsible for deposits sent to the wrong account and such payments cannot be used to confirm your reservation.',
+                    ].map((item, i) => (
+                      <li key={i} className="flex gap-3 pb-2 border-b border-line">
+                        <span className="text-red">·</span>
+                        <span className="font-sans text-[14px] text-ink-2">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Cancellations */}
+                <div>
+                  <h4 className="font-display italic text-[22px] text-red mb-3">Cancellations</h4>
+                  <ul className="space-y-2">
+                    {[
+                      'Cancel 12+ hours before: full deposit refund.',
+                      'Cancel less than 12 hours before: deposit NOT refunded.',
+                      'No-shows forfeit the deposit.',
+                    ].map((item, i) => (
+                      <li key={i} className="flex gap-3 pb-2 border-b border-line">
+                        <span className="text-red">·</span>
+                        <span className="font-sans text-[14px] text-ink-2">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* House Notes */}
+                <div>
+                  <h4 className="font-display italic text-[22px] text-red mb-3">House notes</h4>
+                  <ul className="space-y-2">
+                    {[
+                      'You are responsible for any damages or cleaning fees.',
+                      'No outside food or drinks allowed.',
+                      'Management reserves the right to refuse service.',
+                    ].map((item, i) => (
+                      <li key={i} className="flex gap-3 pb-2 border-b border-line">
+                        <span className="text-red">·</span>
+                        <span className="font-sans text-[14px] text-ink-2">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Reservation Confirmation */}
+                <div>
+                  <h4 className="font-display italic text-[22px] text-red mb-3">Reservation confirmation</h4>
+                  <ul className="space-y-2">
+                    {[
+                      'Once your deposit is verified and your booking is approved, a Google Calendar event invitation will be sent automatically to the email address you provided.',
+                      'Your reservation is not considered confirmed until you receive that Google Calendar invitation — please accept it to lock in your time slot.',
+                      'If you do not receive the calendar invitation within 24 hours of submitting payment, check your spam folder first, then call us at (612) 331-1260.',
+                      'Make sure the email address you entered is correct and able to receive Google Calendar invites — typos will delay or prevent confirmation.',
+                    ].map((item, i) => (
+                      <li key={i} className="flex gap-3 pb-2 border-b border-line">
+                        <span className="text-red">·</span>
+                        <span className="font-sans text-[14px] text-ink-2">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </div>
 
             {/* Checkboxes */}
-            <div className="space-y-4 sm:space-y-6 lg:space-y-8 mb-6 sm:mb-8 lg:mb-10">
-              <label className="flex items-start space-x-3 sm:space-x-4 lg:space-x-5">
-                <input
-                  {...register('termsAgreed')}
-                  type="checkbox"
-                  className="mt-1 w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7"
-                />
-                <span className="text-sm sm:text-base lg:text-lg">
+            <div className="mt-10 space-y-4">
+              <label className="flex items-start gap-4 p-4 bg-bg-2 border border-line cursor-pointer hover:bg-bg transition-colors">
+                <div className="relative mt-0.5">
+                  <input
+                    {...register('depositNoticeAgreed')}
+                    type="checkbox"
+                    className="peer sr-only"
+                  />
+                  <div className="w-[22px] h-[22px] border border-line-2 bg-paper peer-checked:bg-ink peer-checked:border-ink transition-colors flex items-center justify-center">
+                    <span className="text-bg font-display italic text-[14px] opacity-0 peer-checked:opacity-100">✓</span>
+                  </div>
+                </div>
+                <span className="font-sans text-[14px] text-ink-2">
+                  I understand and acknowledge the deposit payment notice. I will include my name and reservation date in the payment note/memo. *
+                </span>
+              </label>
+              {errors.depositNoticeAgreed && (
+                <p className="text-red text-sm">{errors.depositNoticeAgreed.message}</p>
+              )}
+
+              <label className="flex items-start gap-4 p-4 bg-bg-2 border border-line cursor-pointer hover:bg-bg transition-colors">
+                <div className="relative mt-0.5">
+                  <input
+                    {...register('termsAgreed')}
+                    type="checkbox"
+                    className="peer sr-only"
+                  />
+                  <div className="w-[22px] h-[22px] border border-line-2 bg-paper peer-checked:bg-ink peer-checked:border-ink transition-colors flex items-center justify-center">
+                    <span className="text-bg font-display italic text-[14px] opacity-0 peer-checked:opacity-100">✓</span>
+                  </div>
+                </div>
+                <span className="font-sans text-[14px] text-ink-2">
                   I agree to the terms and conditions *
                 </span>
               </label>
               {errors.termsAgreed && (
-                <p className="text-red-400 text-xs sm:text-sm lg:text-base">{errors.termsAgreed.message}</p>
+                <p className="text-red text-sm">{errors.termsAgreed.message}</p>
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row justify-between gap-4 sm:gap-6 lg:gap-8 mt-6 sm:mt-8 lg:mt-10">
+            {/* Footer */}
+            <div className="flex justify-between items-center mt-8 pt-6 border-t border-line">
               <button
                 type="button"
                 onClick={prevStep}
-                className="bg-gradient-to-r from-gray-600 to-gray-700 text-white px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-gray-500 hover:to-gray-600 transition-all font-semibold text-base sm:text-lg lg:text-xl"
+                className="font-sans text-[14px] text-ink-2 hover:text-ink transition-colors"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="bg-gradient-to-r from-yellow-500 to-yellow-600 text-black px-6 sm:px-8 lg:px-10 py-3 sm:py-4 lg:py-5 rounded-lg hover:from-yellow-400 hover:to-yellow-500 transition-all font-semibold text-base sm:text-lg lg:text-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="bg-ink text-bg px-8 py-4 font-display italic text-[17px] inline-flex gap-3.5 items-center hover:bg-red transition-all hover:gap-5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isSubmitting ? 'Submitting...' : 'Submit Reservation'}
+                {isSubmitting ? 'Submitting...' : 'Submit Reservation'} <span>→</span>
               </button>
             </div>
           </div>

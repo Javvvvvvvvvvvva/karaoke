@@ -47,182 +47,184 @@ export async function sendNewReservationNotification(props: NewReservationEmailP
 
   try {
     const { data, error } = await resend.emails.send({
-      from: 'Korea Restaurant Karaoke <reservations@resend.dev>', // Resend의 기본 발신자
+      from: 'Shin\'s Karaoke <reservations@resend.dev>',
       to: [adminEmail],
-      subject: `🎤 New Karaoke Reservation - ${customerName}`,
+      subject: `New Reservation - ${customerName}`,
       html: `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      line-height: 1.6;
-      color: #333;
-      max-width: 600px;
-      margin: 0 auto;
-      padding: 20px;
-    }
-    .header {
-      background: linear-gradient(135deg, #EAB308 0%, #CA8A04 100%);
-      color: white;
-      padding: 30px;
-      text-align: center;
-      border-radius: 10px 10px 0 0;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-    }
-    .content {
-      background: #f9f9f9;
-      padding: 30px;
-      border: 1px solid #e0e0e0;
-      border-top: none;
-    }
-    .info-section {
-      background: white;
-      padding: 20px;
-      margin-bottom: 20px;
-      border-radius: 8px;
-      border-left: 4px solid #EAB308;
-    }
-    .info-row {
-      display: flex;
-      padding: 8px 0;
-      border-bottom: 1px solid #f0f0f0;
-    }
-    .info-row:last-child {
-      border-bottom: none;
-    }
-    .info-label {
-      font-weight: bold;
-      width: 140px;
-      color: #555;
-    }
-    .info-value {
-      color: #333;
-      flex: 1;
-    }
-    .button-container {
-      text-align: center;
-      padding: 20px 0;
-    }
-    .button {
-      display: inline-block;
-      padding: 15px 30px;
-      background: #EAB308;
-      color: white;
-      text-decoration: none;
-      border-radius: 8px;
-      font-weight: bold;
-      margin: 0 10px;
-    }
-    .button:hover {
-      background: #CA8A04;
-    }
-    .footer {
-      text-align: center;
-      padding: 20px;
-      color: #777;
-      font-size: 12px;
-      border-radius: 0 0 10px 10px;
-      background: #f9f9f9;
-      border: 1px solid #e0e0e0;
-      border-top: none;
-    }
-    .notes-section {
-      background: #fff9e6;
-      padding: 15px;
-      border-radius: 8px;
-      margin-top: 15px;
-      border: 1px solid #f0e6cc;
-    }
-    .alert {
-      background: #fee;
-      border-left: 4px solid #f44;
-      padding: 15px;
-      margin: 20px 0;
-      border-radius: 4px;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
-<body>
-  <div class="header">
-    <h1>🎤 New Karaoke Reservation</h1>
-    <p style="margin: 10px 0 0 0; opacity: 0.9;">Action Required: Review & Approve</p>
-  </div>
-  
-  <div class="content">
-    <div class="alert">
-      <strong>⚠️ Pending Approval</strong><br>
-      This reservation is awaiting your approval. Please review and respond promptly.
-    </div>
+<body style="margin: 0; padding: 0; background-color: #f4f0e6; font-family: -apple-system, 'Segoe UI', sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f0e6; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #faf7ee; border: 1px solid #cec7b8; max-width: 600px;">
+          <!-- Red accent bar -->
+          <tr>
+            <td style="background-color: #b43a2c; height: 4px;"></td>
+          </tr>
 
-    <div class="info-section">
-      <h3 style="margin-top: 0; color: #EAB308;">📅 Reservation Details</h3>
-      <div class="info-row">
-        <div class="info-label">Date:</div>
-        <div class="info-value"><strong>${new Date(date).toLocaleDateString('en-US', { 
-          weekday: 'long', 
-          year: 'numeric', 
-          month: 'long', 
-          day: 'numeric' 
-        })}</strong></div>
-      </div>
-      <div class="info-row">
-        <div class="info-label">Time:</div>
-        <div class="info-value"><strong>${startTime} - ${endTime}</strong> (${duration})</div>
-      </div>
-      <div class="info-row">
-        <div class="info-label">Room Type:</div>
-        <div class="info-value"><strong>${roomType === 'small' ? 'Small Room' : 'Large Room'}</strong></div>
-      </div>
-      <div class="info-row">
-        <div class="info-label">Guests:</div>
-        <div class="info-value"><strong>${guests} ${guests === 1 ? 'person' : 'people'}</strong></div>
-      </div>
-    </div>
+          <!-- Header -->
+          <tr>
+            <td style="padding: 32px 40px 24px 40px; border-bottom: 1px solid #cec7b8;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td>
+                    <div style="display: inline-block; width: 42px; height: 42px; background-color: #b43a2c; text-align: center; line-height: 42px; vertical-align: middle;">
+                      <span style="font-family: 'Noto Serif KR', Georgia, serif; font-size: 22px; color: #f4f0e6;">신</span>
+                    </div>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17; margin-left: 12px; vertical-align: middle;">Shin's Karaoke</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
 
-    <div class="info-section">
-      <h3 style="margin-top: 0; color: #EAB308;">👤 Customer Information</h3>
-      <div class="info-row">
-        <div class="info-label">Name:</div>
-        <div class="info-value"><strong>${customerName}</strong></div>
-      </div>
-      <div class="info-row">
-        <div class="info-label">Phone:</div>
-        <div class="info-value"><a href="tel:${customerPhone}">${customerPhone}</a></div>
-      </div>
-      <div class="info-row">
-        <div class="info-label">Email:</div>
-        <div class="info-value">${customerEmail ? `<a href="mailto:${customerEmail}">${customerEmail}</a>` : 'Not provided'}</div>
-      </div>
-    </div>
+          <!-- Title -->
+          <tr>
+            <td style="padding: 32px 40px;">
+              <h1 style="font-family: 'Bodoni Moda', Georgia, serif; font-weight: 500; font-style: italic; font-size: 28px; color: #1c1a17; margin: 0 0 8px 0;">
+                New Reservation
+              </h1>
+              <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0;">
+                Action Required: Review & Approve
+              </p>
+            </td>
+          </tr>
 
-    ${notes ? `
-    <div class="notes-section">
-      <h3 style="margin-top: 0; color: #CA8A04;">📝 Special Requests</h3>
-      <p style="margin: 0;">${notes}</p>
-    </div>
-    ` : ''}
+          <!-- Alert -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <div style="background-color: #ece6d7; border-left: 3px solid #b43a2c; padding: 16px 20px;">
+                <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #1c1a17; margin: 0;">
+                  <strong>Pending Approval</strong><br>
+                  <span style="color: #5a544b;">This reservation is awaiting your approval. Please review and respond promptly.</span>
+                </p>
+              </div>
+            </td>
+          </tr>
 
-    <div class="button-container">
-      <a href="https://karaoke-admin-dashboard.vercel.app/" class="button">
-        View in Admin Dashboard →
-      </a>
-    </div>
+          <!-- Reservation Details -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <h3 style="font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 20px; color: #b43a2c; margin: 0 0 16px 0;">
+                Reservation Details
+              </h3>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Date</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${new Date(date).toLocaleDateString('en-US', {
+                      weekday: 'long',
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric'
+                    })}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Time</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${startTime} - ${endTime}</span>
+                    <span style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b;"> (${duration})</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Room Type</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${roomType === 'small' ? 'Small Room' : 'Large Room'}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Guests</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${guests} ${guests === 1 ? 'person' : 'people'}</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
 
-    <div style="text-align: center; color: #777; font-size: 13px; margin-top: 20px;">
-      <p>Reservation ID: <code style="background: #f0f0f0; padding: 2px 6px; border-radius: 3px;">${reservationId}</code></p>
-    </div>
-  </div>
+          <!-- Customer Information -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <h3 style="font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 20px; color: #b43a2c; margin: 0 0 16px 0;">
+                Customer Information
+              </h3>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Name</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${customerName}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Phone</span><br>
+                    <a href="tel:${customerPhone}" style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17; text-decoration: none;">${customerPhone}</a>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Email</span><br>
+                    ${customerEmail
+                      ? `<a href="mailto:${customerEmail}" style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17; text-decoration: none;">${customerEmail}</a>`
+                      : `<span style="font-family: -apple-system, sans-serif; font-size: 14px; color: #9b948a;">Not provided</span>`
+                    }
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
 
-  <div class="footer">
-    <p>This is an automated notification from Korea Restaurant Karaoke Reservation System.</p>
-    <p>Please do not reply to this email. Contact the customer directly using the information above.</p>
-  </div>
+          ${notes ? `
+          <!-- Notes -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <h3 style="font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 20px; color: #b43a2c; margin: 0 0 16px 0;">
+                Special Requests
+              </h3>
+              <div style="background-color: #ece6d7; padding: 16px 20px; border: 1px solid #cec7b8;">
+                <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0; line-height: 1.6;">${notes}</p>
+              </div>
+            </td>
+          </tr>
+          ` : ''}
+
+          <!-- Button -->
+          <tr>
+            <td style="padding: 16px 40px 32px 40px; text-align: center;">
+              <a href="https://karaoke-admin-dashboard.vercel.app/" style="display: inline-block; background-color: #1c1a17; color: #f4f0e6; padding: 16px 32px; font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 16px; text-decoration: none;">
+                View in Admin Dashboard →
+              </a>
+            </td>
+          </tr>
+
+          <!-- Reservation ID -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px; text-align: center;">
+              <p style="font-family: -apple-system, sans-serif; font-size: 12px; color: #9b948a; margin: 0;">
+                Reservation ID: <code style="background-color: #ece6d7; padding: 2px 8px; font-family: monospace;">${reservationId}</code>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 24px 40px; border-top: 1px solid #cec7b8; text-align: center;">
+              <p style="font-family: -apple-system, sans-serif; font-size: 12px; color: #9b948a; margin: 0; line-height: 1.6;">
+                This is an automated notification from Shin's Karaoke Reservation System.<br>
+                Please do not reply to this email. Contact the customer directly using the information above.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>
       `,
@@ -233,7 +235,7 @@ export async function sendNewReservationNotification(props: NewReservationEmailP
       return { success: false, error };
     }
 
-    console.log('✅ Admin notification email sent successfully:', data);
+    console.log('Admin notification email sent successfully:', data);
     return { success: true, data };
   } catch (error) {
     console.error('Error sending email:', error);
@@ -241,7 +243,7 @@ export async function sendNewReservationNotification(props: NewReservationEmailP
   }
 }
 
-// 고객에게 예약 확인 이메일 보내기 (선택사항)
+// Customer confirmation email
 export async function sendReservationConfirmation(props: NewReservationEmailProps) {
   const {
     customerName,
@@ -261,119 +263,146 @@ export async function sendReservationConfirmation(props: NewReservationEmailProp
 
   try {
     const { data, error } = await resend.emails.send({
-      from: 'Korea Restaurant Karaoke <reservations@resend.dev>',
+      from: 'Shin\'s Karaoke <reservations@resend.dev>',
       to: [customerEmail],
-      subject: `🎤 Reservation Received - Korea Restaurant Karaoke`,
+      subject: `Reservation Received - Shin's Karaoke`,
       html: `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      line-height: 1.6;
-      color: #333;
-      max-width: 600px;
-      margin: 0 auto;
-      padding: 20px;
-    }
-    .header {
-      background: linear-gradient(135deg, #EAB308 0%, #CA8A04 100%);
-      color: white;
-      padding: 30px;
-      text-align: center;
-      border-radius: 10px 10px 0 0;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-    }
-    .content {
-      background: #f9f9f9;
-      padding: 30px;
-      border: 1px solid #e0e0e0;
-      border-top: none;
-      border-radius: 0 0 10px 10px;
-    }
-    .info-box {
-      background: white;
-      padding: 20px;
-      margin: 20px 0;
-      border-radius: 8px;
-      border-left: 4px solid #EAB308;
-    }
-    .info-row {
-      padding: 8px 0;
-      border-bottom: 1px solid #f0f0f0;
-    }
-    .info-row:last-child {
-      border-bottom: none;
-    }
-    .info-label {
-      font-weight: bold;
-      color: #555;
-    }
-    .pending-notice {
-      background: #fff9e6;
-      border: 2px solid #EAB308;
-      padding: 15px;
-      border-radius: 8px;
-      margin: 20px 0;
-      text-align: center;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
-<body>
-  <div class="header">
-    <h1>🎤 Reservation Received!</h1>
-    <p style="margin: 10px 0 0 0; opacity: 0.9;">Thank you for choosing Korea Restaurant Karaoke</p>
-  </div>
-  
-  <div class="content">
-    <p>Dear <strong>${customerName}</strong>,</p>
-    
-    <p>We've received your karaoke room reservation request. Our team will review it shortly and send you a confirmation email once it's approved.</p>
+<body style="margin: 0; padding: 0; background-color: #f4f0e6; font-family: -apple-system, 'Segoe UI', sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f0e6; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #faf7ee; border: 1px solid #cec7b8; max-width: 600px;">
+          <!-- Red accent bar -->
+          <tr>
+            <td style="background-color: #b43a2c; height: 4px;"></td>
+          </tr>
 
-    <div class="info-box">
-      <h3 style="margin-top: 0; color: #EAB308;">📋 Your Reservation Details</h3>
-      <div class="info-row">
-        <span class="info-label">Date:</span><br>
-        <strong>${new Date(date).toLocaleDateString('en-US', { 
-          weekday: 'long', 
-          year: 'numeric', 
-          month: 'long', 
-          day: 'numeric' 
-        })}</strong>
-      </div>
-      <div class="info-row">
-        <span class="info-label">Time:</span><br>
-        <strong>${startTime} - ${endTime}</strong> (${duration})
-      </div>
-      <div class="info-row">
-        <span class="info-label">Room:</span><br>
-        <strong>${roomType === 'small' ? 'Small Room' : 'Large Room'}</strong>
-      </div>
-      <div class="info-row">
-        <span class="info-label">Guests:</span><br>
-        <strong>${guests} ${guests === 1 ? 'person' : 'people'}</strong>
-      </div>
-    </div>
+          <!-- Header -->
+          <tr>
+            <td style="padding: 32px 40px 24px 40px; border-bottom: 1px solid #cec7b8;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td>
+                    <div style="display: inline-block; width: 42px; height: 42px; background-color: #b43a2c; text-align: center; line-height: 42px; vertical-align: middle;">
+                      <span style="font-family: 'Noto Serif KR', Georgia, serif; font-size: 22px; color: #f4f0e6;">신</span>
+                    </div>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17; margin-left: 12px; vertical-align: middle;">Shin's Karaoke</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
 
-    <div class="pending-notice">
-      <strong>⏳ Awaiting Approval</strong><br>
-      <span style="color: #666;">You'll receive a confirmation email once your reservation is approved by our staff.</span>
-    </div>
+          <!-- Title -->
+          <tr>
+            <td style="padding: 32px 40px;">
+              <h1 style="font-family: 'Bodoni Moda', Georgia, serif; font-weight: 500; font-style: italic; font-size: 28px; color: #1c1a17; margin: 0 0 8px 0;">
+                Reservation Received
+              </h1>
+              <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0;">
+                Thank you for choosing Shin's Karaoke
+              </p>
+            </td>
+          </tr>
 
-    <p style="margin-top: 30px;">If you have any questions or need to make changes, please contact us:</p>
-    <p style="text-align: center; font-size: 18px;">
-      📞 <strong>(612) 331-1260</strong>
-    </p>
+          <!-- Greeting -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; line-height: 1.6; margin: 0;">
+                Dear <strong style="color: #1c1a17;">${customerName}</strong>,<br><br>
+                We've received your karaoke room reservation request. Our team will review it shortly and send you a confirmation email once it's approved.
+              </p>
+            </td>
+          </tr>
 
-    <p style="text-align: center; color: #777; font-size: 13px; margin-top: 30px;">
-      We look forward to hosting your karaoke party! 🎉
-    </p>
-  </div>
+          <!-- Reservation Details -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <h3 style="font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 20px; color: #b43a2c; margin: 0 0 16px 0;">
+                Your Reservation Details
+              </h3>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Date</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${new Date(date).toLocaleDateString('en-US', {
+                      weekday: 'long',
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric'
+                    })}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Time</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${startTime} - ${endTime}</span>
+                    <span style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b;"> (${duration})</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Room</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${roomType === 'small' ? 'Small Room' : 'Large Room'}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 0; border-bottom: 1px solid #cec7b8;">
+                    <span style="font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9b948a;">Guests</span><br>
+                    <span style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 18px; color: #1c1a17;">${guests} ${guests === 1 ? 'person' : 'people'}</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Pending Notice -->
+          <tr>
+            <td style="padding: 0 40px 24px 40px;">
+              <div style="background-color: #ece6d7; border: 1px solid #cec7b8; padding: 20px; text-align: center;">
+                <p style="font-family: 'Bodoni Moda', Georgia, serif; font-style: italic; font-size: 18px; color: #b43a2c; margin: 0 0 8px 0;">
+                  Awaiting Approval
+                </p>
+                <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0;">
+                  You'll receive a confirmation email once your reservation is approved by our staff.
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Contact -->
+          <tr>
+            <td style="padding: 0 40px 32px 40px; text-align: center;">
+              <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0 0 12px 0;">
+                If you have any questions or need to make changes, please contact us:
+              </p>
+              <p style="font-family: 'Bodoni Moda', Georgia, serif; font-size: 24px; color: #1c1a17; margin: 0;">
+                (612) 331-1260
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 24px 40px; border-top: 1px solid #cec7b8; text-align: center;">
+              <p style="font-family: -apple-system, sans-serif; font-size: 14px; color: #5a544b; margin: 0;">
+                We look forward to hosting your karaoke party!
+              </p>
+              <p style="font-family: -apple-system, sans-serif; font-size: 12px; color: #9b948a; margin: 16px 0 0 0;">
+                Shin's Karaoke · Minneapolis, MN
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>
       `,
@@ -384,11 +413,10 @@ export async function sendReservationConfirmation(props: NewReservationEmailProp
       return { success: false, error };
     }
 
-    console.log('✅ Customer confirmation email sent successfully:', data);
+    console.log('Customer confirmation email sent successfully:', data);
     return { success: true, data };
   } catch (error) {
     console.error('Error sending customer confirmation:', error);
     return { success: false, error };
   }
 }
-

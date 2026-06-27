@@ -9,21 +9,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        // Direction B palette
+        bg: "var(--bg)",
+        "bg-2": "var(--bg-2)",
+        paper: "var(--paper)",
+        ink: "var(--ink)",
+        "ink-2": "var(--ink-2)",
+        "ink-3": "var(--ink-3)",
+        line: "var(--line)",
+        "line-2": "var(--line-2)",
+        red: "var(--red)",
+        "red-2": "var(--red-2)",
+        // Keep legacy mappings for compatibility
+        background: "var(--bg)",
+        foreground: "var(--ink)",
       },
       fontFamily: {
-        serif: ['Georgia', 'Times New Roman', 'serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-      },
-      animation: {
-        'glow': 'glow 2s ease-in-out infinite alternate',
-      },
-      keyframes: {
-        glow: {
-          '0%': { boxShadow: '0 0 5px rgba(255, 255, 255, 0.2)' },
-          '100%': { boxShadow: '0 0 20px rgba(255, 255, 255, 0.4)' },
-        },
+        display: ['var(--font-display)', 'serif'],
+        sans: ['var(--font-sans)', 'sans-serif'],
+        kr: ['var(--font-kr)', 'serif'],
       },
     },
   },

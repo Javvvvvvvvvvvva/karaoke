@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendNewReservationNotification, sendReservationConfirmation } from '@/lib/email';
+import { getAdvanceBookingErrorMessage, isReservationStartBookableFromIso } from '@/lib/reservationTiming';
 
 export async function GET(request: NextRequest) {
   try {
@@ -77,6 +78,21 @@ export async function POST(request: NextRequest) {
     if (!['small', 'large'].includes(requested_room_type)) {
       return NextResponse.json(
         { error: 'Invalid room type. Must be "small" or "large"' },
+        { status: 400 }
+      );
+    }
+
+    const startDateMatch = start_time.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    if (!startDateMatch) {
+      return NextResponse.json(
+        { error: 'Invalid start time format' },
+        { status: 400 }
+      );
+    }
+
+    if (!isReservationStartBookableFromIso(start_time)) {
+      return NextResponse.json(
+        { error: getAdvanceBookingErrorMessage() },
         { status: 400 }
       );
     }
