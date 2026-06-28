@@ -1,5 +1,5 @@
 /** Minimum hours before start time that a reservation can be made (Minnesota / America/Chicago). */
-export const MIN_ADVANCE_BOOKING_HOURS = 4;
+export const MIN_ADVANCE_BOOKING_HOURS = 3;
 
 /** Build America/Chicago offset string (-05:00 / -06:00) for a local date and time. */
 export function getChicagoOffset(yyyyMmDd: string, hhMm: string): string {
