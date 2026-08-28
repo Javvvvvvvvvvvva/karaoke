@@ -12,10 +12,15 @@ import {
   isTimeSlotPast,
   isTimeSlotWithinAdvanceWindow,
 } from '@/lib/reservationTiming';
+import { isValidPhoneNumber, normalizePhoneDigits } from '@/lib/contactValidation';
 
 const reservationSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
-  phone: z.string().min(10, 'Please enter a valid phone number'),
+  phone: z
+    .string()
+    .min(1, 'Phone number is required')
+    .transform(normalizePhoneDigits)
+    .refine(isValidPhoneNumber, 'Please enter a valid 10-digit phone number'),
   email: z
     .string()
     .min(1, 'Email is required')
@@ -497,7 +502,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       const email = watch('email') || '';
       const guests = watch('guests') ?? 0;
       const dob = watch('dob') || '';
-      isValid = name !== '' && phone !== '' && email !== '' && guests > 0 && dob !== '';
+      isValid = name !== '' && isValidPhoneNumber(phone) && email !== '' && guests > 0 && dob !== '';
     } else if (currentStep === 4) {
       isValid = !!paymentBreakdown;
     } else if (currentStep === 5) {
@@ -1004,10 +1009,20 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
               <div>
                 <label className="block font-sans text-[10px] tracking-[0.24em] uppercase text-ink-2 mb-2">Phone Number *</label>
                 <input
-                  {...register('phone')}
+                  {...register('phone', {
+                    onChange: (event) => {
+                      const digits = normalizePhoneDigits(event.target.value).slice(0, 10);
+                      setValue('phone', digits, { shouldValidate: true });
+                    },
+                  })}
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
                   className="w-full bg-paper border border-line p-4 font-display text-[18px] placeholder:italic placeholder:text-ink-3 focus:border-ink focus:outline-none transition-colors"
-                  placeholder="(612) 331-1260"
+                  placeholder="6123311260"
                 />
+                <p className="font-sans text-[12px] text-ink-3 mt-1">10 digits only — no spaces or dashes</p>
                 {errors.phone && <p className="text-red text-sm mt-1">{errors.phone.message}</p>}
               </div>
 

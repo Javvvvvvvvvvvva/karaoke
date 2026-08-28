@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendNewReservationNotification, sendReservationConfirmation } from '@/lib/email';
 import { getAdvanceBookingErrorMessage, isReservationStartBookableFromIso } from '@/lib/reservationTiming';
+import { getPhoneValidationErrorMessage, isValidPhoneNumber, normalizePhoneDigits } from '@/lib/contactValidation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -74,6 +75,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const normalizedPhone = normalizePhoneDigits(phone);
+    if (!isValidPhoneNumber(normalizedPhone)) {
+      return NextResponse.json(
+        { error: getPhoneValidationErrorMessage() },
+        { status: 400 }
+      );
+    }
+
     // room type 검증
     if (!['small', 'large'].includes(requested_room_type)) {
       return NextResponse.json(
@@ -102,7 +111,7 @@ export async function POST(request: NextRequest) {
     // 예약 생성: DB 함수로 검사+삽입을 한 트랜잭션에서 수행 (FOR UPDATE 락으로 중복 예약 방지)
     const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('create_reservation_safe', {
       p_name: name,
-      p_phone: phone,
+      p_phone: normalizedPhone,
       p_email: email ?? null,
       p_dob: dob,
       p_notes: notes ?? null,
@@ -141,7 +150,7 @@ export async function POST(request: NextRequest) {
       await sendNewReservationNotification({
         reservationId: newReservation.id,
         customerName: name,
-        customerPhone: phone,
+        customerPhone: normalizedPhone,
         customerEmail: email,
         date: start_time.split('T')[0],
         startTime: startDateTime.toLocaleTimeString('en-US', { 
@@ -167,7 +176,7 @@ export async function POST(request: NextRequest) {
         await sendReservationConfirmation({
           reservationId: newReservation.id,
           customerName: name,
-          customerPhone: phone,
+          customerPhone: normalizedPhone,
           customerEmail: email,
           date: start_time.split('T')[0],
           startTime: startDateTime.toLocaleTimeString('en-US', { 
