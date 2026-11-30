@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { reservationWindow } from '@/lib/chicagoTime';
 import Link from 'next/link';
 import Image from 'next/image';
 import { format, parseISO } from 'date-fns';
@@ -28,51 +29,7 @@ export default function ReservePage() {
       // Determine room type from explicit user selection
       const roomType = (data as ReservationFormType)?.selectedRoom === 'large' ? 'large' : 'small';
 
-      // Helper: build America/Chicago offset string (-05:00/-06:00) for the given date and time
-      const getChicagoOffset = (yyyyMmDd: string, hhMm: string): string => {
-        const [year, month, day] = yyyyMmDd.split('-').map(Number);
-        const dateObj = new Date(year, month - 1, day);
-        const monthNum = month;
-        const dayNum = day;
-        const dayOfWeek = dateObj.getDay();
-
-        let isDST = false;
-        if (monthNum > 3 && monthNum < 11) {
-          isDST = true;
-        } else if (monthNum === 3) {
-          const secondSunday = 8 + (7 - dayOfWeek) % 7;
-          if (dayNum > secondSunday || (dayNum === secondSunday && parseInt(hhMm.split(':')[0]) >= 2)) {
-            isDST = true;
-          }
-        } else if (monthNum === 11) {
-          const firstSunday = 1 + (7 - dayOfWeek) % 7;
-          if (dayNum < firstSunday || (dayNum === firstSunday && parseInt(hhMm.split(':')[0]) < 2)) {
-            isDST = true;
-          }
-        }
-
-        const offsetHours = isDST ? -5 : -6;
-        const sign = offsetHours >= 0 ? '+' : '-';
-        const abs = Math.abs(offsetHours);
-        return `${sign}${String(abs).padStart(2, '0')}:00`;
-      };
-
-      // Calculate end date (handle midnight crossing)
-      const [startHour, startMin] = data.startTime.split(':').map(Number);
-      const [endHour, endMin] = data.endTime.split(':').map(Number);
-
-      const startMinutes = startHour * 60 + startMin;
-      const endMinutes = endHour * 60 + endMin;
-
-      let endDate = data.date;
-      if (endMinutes < startMinutes) {
-        const dateObj = new Date(data.date);
-        dateObj.setDate(dateObj.getDate() + 1);
-        endDate = dateObj.toISOString().split('T')[0];
-      }
-
-      const startOffset = getChicagoOffset(data.date, data.startTime);
-      const endOffset = getChicagoOffset(endDate, data.endTime);
+      const window = reservationWindow(data.date, data.startTime, data.endTime, Number(data.duration) * 60);
 
       const reservationData = {
         name: data.name,
@@ -80,8 +37,8 @@ export default function ReservePage() {
         email: data.email || null,
         dob: data.dob,
         notes: data.notes || null,
-        start_time: `${data.date}T${data.startTime}:00${startOffset}`,
-        end_time: `${endDate}T${data.endTime}:00${endOffset}`,
+        start_time: window.start,
+        end_time: window.end,
         guests: data.guests,
         requested_room_type: roomType,
       };

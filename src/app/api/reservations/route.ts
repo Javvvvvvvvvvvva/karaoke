@@ -1,3 +1,4 @@
+import { chicagoDayBounds, chicagoDate } from '@/lib/chicagoTime';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendNewReservationNotification, sendReservationConfirmation } from '@/lib/email';
@@ -24,16 +25,8 @@ export async function GET(request: NextRequest) {
 
     // 날짜 필터링 (Chicago 시간대 기준)
     if (date) {
-      // Chicago 시간 기준으로 해당 날짜의 00:00:00 ~ 23:59:59
-      const startOfDay = `${date}T00:00:00-06:00`; // CST로 가정 (CST/CDT 자동 처리됨)
-      const endOfDay = `${date}T23:59:59-06:00`;
-      // UTC로 변환
-      const startOfDayUtc = new Date(startOfDay).toISOString();
-      const endOfDayUtc = new Date(endOfDay).toISOString();
-
-      query = query
-        .gte('start_time', startOfDayUtc)
-        .lte('start_time', endOfDayUtc);
+      const { start, end } = chicagoDayBounds(date);
+      query = query.gte('start_time', start).lt('start_time', end);
     }
 
     const { data: reservations, error } = await query;
@@ -43,10 +36,10 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({ reservations: reservations || [] });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching reservations:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch reservations', details: error.message },
+      { error: 'Failed to fetch reservations', details: error instanceof Error ? error.message : undefined },
       { status: 500 }
     );
   }
@@ -91,12 +84,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const startDateMatch = start_time.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
-    if (!startDateMatch) {
-      return NextResponse.json(
-        { error: 'Invalid start time format' },
-        { status: 400 }
-      );
+    const hasOffset = (value: unknown): value is string => typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
+    if (!hasOffset(start_time) || !hasOffset(end_time) || Date.parse(end_time) <= Date.parse(start_time)) {
+      return NextResponse.json({ error: 'Valid start/end timestamps with a time zone are required' }, { status: 400 });
     }
 
     if (!isReservationStartBookableFromIso(start_time)) {
@@ -152,7 +142,7 @@ export async function POST(request: NextRequest) {
         customerName: name,
         customerPhone: normalizedPhone,
         customerEmail: email,
-        date: start_time.split('T')[0],
+        date: chicagoDate(start_time),
         startTime: startDateTime.toLocaleTimeString('en-US', { 
           hour: '2-digit', 
           minute: '2-digit',
@@ -178,7 +168,7 @@ export async function POST(request: NextRequest) {
           customerName: name,
           customerPhone: normalizedPhone,
           customerEmail: email,
-          date: start_time.split('T')[0],
+          date: chicagoDate(start_time),
           startTime: startDateTime.toLocaleTimeString('en-US', { 
             hour: '2-digit', 
             minute: '2-digit',
@@ -207,10 +197,10 @@ export async function POST(request: NextRequest) {
       message: 'Reservation created successfully.'
     }, { status: 201 });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating reservation:', error);
     return NextResponse.json(
-      { error: 'Failed to create reservation', details: error.message },
+      { error: 'Failed to create reservation', details: error instanceof Error ? error.message : undefined },
       { status: 500 }
     );
   }

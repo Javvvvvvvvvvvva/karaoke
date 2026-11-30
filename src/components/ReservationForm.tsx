@@ -8,10 +8,11 @@ import toast from 'react-hot-toast';
 import { format, addMonths, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isBefore, isAfter, parseISO } from 'date-fns';
 import {
   MIN_ADVANCE_BOOKING_HOURS,
-  getChicagoNow,
   isTimeSlotPast,
   isTimeSlotWithinAdvanceWindow,
 } from '@/lib/reservationTiming';
+import { chicagoCalendarToday } from '@/lib/chicagoTime';
+import { maxContinuousMinutes } from '@/lib/availability';
 import { isValidPhoneNumber, normalizePhoneDigits } from '@/lib/contactValidation';
 
 const reservationSchema = z.object({
@@ -88,8 +89,9 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const [currentStep, setCurrentStep] = useState(1);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedRoom, setSelectedRoom] = useState<'small' | 'large' | null>(null);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [busyTimes, setBusyTimes] = useState<Array<{ startTime: string; endTime: string }>>([]);
+  const [currentMonth, setCurrentMonth] = useState(chicagoCalendarToday);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const [loadedAvailabilityKey, setLoadedAvailabilityKey] = useState('');
   const [roomAvailability, setRoomAvailability] = useState<Record<string, Array<{ startTime: string; endTime: string }>> | null>(null);
   const [loadingBusyTimes, setLoadingBusyTimes] = useState(false);
   const [blockedDates, setBlockedDates] = useState<string[]>([]);
@@ -132,13 +134,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   }, []);
 
   // Generate calendar dates (based on Chicago / Minnesota time)
-  const getChicagoToday = () => {
-    const chicagoTime = getChicagoNow();
-    chicagoTime.setHours(0, 0, 0, 0);
-    return chicagoTime;
-  };
-
-  const today = getChicagoToday();
+  const today = chicagoCalendarToday();
   const minDate = today;
   const maxDate = addDays(today, 60);
 
@@ -187,67 +183,35 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     setCurrentMonth(addMonths(currentMonth, 1));
   };
 
-  // Fetch busy times from Google Calendar
+  const availabilityReady = loadedAvailabilityKey === `${selectedDate}:${selectedRoom}` && !availabilityError;
   useEffect(() => {
-    const fetchBusyTimes = async () => {
-      if (!selectedDate || !selectedRoom) {
-        setBusyTimes([]);
-        return;
-      }
-
-      setLoadingBusyTimes(true);
+    const controller = new AbortController();
+    setRoomAvailability(null);
+    setLoadedAvailabilityKey('');
+    setAvailabilityError(false);
+    if (!selectedDate || !selectedRoom) return () => controller.abort();
+    setLoadingBusyTimes(true);
+    const fetchAvailability = async () => {
       try {
-        const response = await fetch(`/api/calendar/available-times?date=${selectedDate}&roomType=${selectedRoom}`);
-
-        if (!response.ok) {
-          setBusyTimes([]);
-          return;
-        }
-
+        const response = await fetch(`/api/calendar/available-times?date=${selectedDate}&roomType=${selectedRoom}`, { signal: controller.signal });
+        if (!response.ok) throw new Error('Availability unavailable');
         const data = await response.json();
-
-        if (data.busySlots && Array.isArray(data.busySlots) && data.busySlots.length > 0) {
-          setBusyTimes(data.busySlots);
-        } else {
-          setBusyTimes([]);
-        }
-
-        if (data.roomAvailability) {
-          setRoomAvailability(data.roomAvailability);
-        } else {
-          setRoomAvailability(null);
-        }
-      } catch (error) {
-        console.error('Error fetching busy times:', error);
-        setBusyTimes([]);
+        if (!data.roomAvailability) throw new Error('Missing room availability');
+        if (controller.signal.aborted) return;
+        setRoomAvailability(data.roomAvailability);
+        setLoadedAvailabilityKey(`${selectedDate}:${selectedRoom}`);
+      } catch {
+        if (!controller.signal.aborted) setAvailabilityError(true);
       } finally {
-        setLoadingBusyTimes(false);
+        if (!controller.signal.aborted) setLoadingBusyTimes(false);
       }
     };
-
-    fetchBusyTimes();
+    fetchAvailability();
+    return () => controller.abort();
   }, [selectedDate, selectedRoom]);
 
-  const isTimeSlotBusy = (time: string) => {
-    if (busyTimes.length === 0) return false;
-
-    const [hour, minute] = time.split(':').map(Number);
-    const startTimeMinutes = hour * 60 + minute;
-    const minDurationMinutes = 60;
-    const endTimeMinutes = startTimeMinutes + minDurationMinutes;
-
-    const isBusy = busyTimes.some((busy) => {
-      const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
-      const [busyEndHour, busyEndMinute] = busy.endTime.split(':').map(Number);
-      const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
-      const busyEndMinutes = busyEndHour * 60 + busyEndMinute;
-
-      const overlaps = startTimeMinutes < busyEndMinutes && endTimeMinutes > busyStartMinutes;
-      return overlaps;
-    });
-
-    return isBusy;
-  };
+  const isTimeSlotBusy = (time: string) => !availabilityReady ||
+    maxContinuousMinutes(roomAvailability, time) < 30;
 
   const getTimeSlotBlockReason = (time: string): 'busy' | 'past' | 'too_soon' | null => {
     if (isTimeSlotBusy(time)) return 'busy';
@@ -356,54 +320,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       }
     }
 
-    if (selectedRoom === 'small' && roomAvailability) {
-      let maxRoomDuration = 0;
-
-      ['small1', 'small2', 'small3'].forEach((roomId) => {
-        const availableSlots = roomAvailability[roomId] || [];
-
-        availableSlots.forEach((slot) => {
-          const [slotStartHour, slotStartMinute] = slot.startTime.split(':').map(Number);
-          const [slotEndHour, slotEndMinute] = slot.endTime.split(':').map(Number);
-          let slotStartMinutes = slotStartHour * 60 + slotStartMinute;
-          let slotEndMinutes = slotEndHour * 60 + slotEndMinute;
-
-          if (slotEndMinutes < slotStartMinutes) {
-            slotEndMinutes += 24 * 60;
-          }
-          if (slotStartHour < 6 && startMinutes >= 11 * 60) {
-            slotStartMinutes += 24 * 60;
-          }
-          if (slotEndHour < 6 && startMinutes >= 11 * 60) {
-            slotEndMinutes += 24 * 60;
-          }
-
-          if (startMinutes >= slotStartMinutes && startMinutes < slotEndMinutes) {
-            const availableMinutes = slotEndMinutes - startMinutes;
-            const availableHours = availableMinutes / 60;
-            maxRoomDuration = Math.max(maxRoomDuration, availableHours);
-          }
-        });
-      });
-
-      if (maxRoomDuration > 0) {
-        maxAvailableMinutes = Math.min(maxAvailableMinutes, maxRoomDuration * 60);
-      } else {
-        maxAvailableMinutes = 0;
-      }
-    } else {
-      if (busyTimes.length > 0) {
-        busyTimes.forEach((busy) => {
-          const [busyStartHour, busyStartMinute] = busy.startTime.split(':').map(Number);
-          const busyStartMinutes = busyStartHour * 60 + busyStartMinute;
-
-          if (busyStartMinutes > startMinutes) {
-            const availableMinutes = busyStartMinutes - startMinutes;
-            maxAvailableMinutes = Math.min(maxAvailableMinutes, availableMinutes);
-          }
-        });
-      }
-    }
+    maxAvailableMinutes = Math.min(maxAvailableMinutes, availabilityReady ? maxContinuousMinutes(roomAvailability, startTime) : 0);
 
     const maxHours = maxAvailableMinutes / 60;
 
@@ -425,7 +342,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
       durations.push(i);
     }
 
-    return durations.length > 0 ? durations : [0.5, 1];
+    return durations;
   };
 
   const handleDurationChange = (duration: string) => {
@@ -477,7 +394,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   const handleRoomSelection = (roomType: 'small' | 'large') => {
     setSelectedRoom(roomType);
     setValue('selectedRoom', roomType as 'small' | 'large');
-    setBusyTimes([]);
+    setLoadedAvailabilityKey('');
     setValue('startTime', '');
     setValue('endTime', '');
     if (roomType === 'small') {
@@ -495,7 +412,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
     } else if (currentStep === 2) {
       const startTime = watch('startTime');
       const duration = watch('duration');
-      isValid = selectedRoom !== null && startTime !== '' && duration !== '';
+      isValid = availabilityReady && selectedRoom !== null && startTime !== '' && duration !== '' && parseFloat(duration) <= calculateMaxDuration(startTime);
     } else if (currentStep === 3) {
       const name = watch('name') || '';
       const phone = watch('phone') || '';
@@ -525,6 +442,10 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
   };
 
   const onFormSubmit = async (data: ReservationForm) => {
+    if (!availabilityReady || parseFloat(data.duration) > calculateMaxDuration(data.startTime)) {
+      toast.error('Please check room availability and select a valid time.');
+      return;
+    }
     onSubmit(data);
   };
 
@@ -839,7 +760,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                     type="button"
                     onClick={() => {
                       setSelectedRoom(null);
-                      setBusyTimes([]);
+                      setLoadedAvailabilityKey('');
                       setValue('startTime', '');
                       setValue('endTime', '');
                       setValue('duration', '');
@@ -878,6 +799,7 @@ export default function ReservationForm({ onSubmit, isSubmitting = false }: Rese
                 return null;
               })()}
 
+              {availabilityError && <p role="alert" className="text-red">Unable to check availability. Please reselect the date or try again later.</p>}
               {loadingBusyTimes && (
                 <div className="text-ink-2 text-sm mb-4">Checking availability...</div>
               )}

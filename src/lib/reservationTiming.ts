@@ -1,41 +1,7 @@
-/** Minimum hours before start time that a reservation can be made (Minnesota / America/Chicago). */
+import { chicagoLocalToDate } from './chicagoTime';
+
+export { chicagoLocalToDate } from './chicagoTime';
 export const MIN_ADVANCE_BOOKING_HOURS = 3;
-
-/** Build America/Chicago offset string (-05:00 / -06:00) for a local date and time. */
-export function getChicagoOffset(yyyyMmDd: string, hhMm: string): string {
-  const [year, month, day] = yyyyMmDd.split('-').map(Number);
-  const dateObj = new Date(year, month - 1, day);
-  const dayOfWeek = dateObj.getDay();
-
-  let isDST = false;
-  if (month > 3 && month < 11) {
-    isDST = true;
-  } else if (month === 3) {
-    const secondSunday = 8 + (7 - dayOfWeek) % 7;
-    if (day > secondSunday || (day === secondSunday && parseInt(hhMm.split(':')[0], 10) >= 2)) {
-      isDST = true;
-    }
-  } else if (month === 11) {
-    const firstSunday = 1 + (7 - dayOfWeek) % 7;
-    if (day < firstSunday || (day === firstSunday && parseInt(hhMm.split(':')[0], 10) < 2)) {
-      isDST = true;
-    }
-  }
-
-  const offsetHours = isDST ? -5 : -6;
-  const sign = offsetHours >= 0 ? '+' : '-';
-  const abs = Math.abs(offsetHours);
-  return `${sign}${String(abs).padStart(2, '0')}:00`;
-}
-
-export function chicagoLocalToDate(date: string, time: string): Date {
-  const offset = getChicagoOffset(date, time);
-  return new Date(`${date}T${time}:00${offset}`);
-}
-
-export function getChicagoNow(): Date {
-  return new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' }));
-}
 
 export function getMinAdvanceBookingMs(): number {
   return MIN_ADVANCE_BOOKING_HOURS * 60 * 60 * 1000;

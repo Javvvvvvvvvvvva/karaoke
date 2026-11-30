@@ -2,77 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { checkAdminAuth } from '@/lib/auth';
 
-// Helper: 특정 날짜/시간의 Chicago 오프셋 계산 (CST/CDT)
-const getChicagoOffset = (dateStr: string, timeStr: string): string => {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const [hour, minute] = timeStr.split(':').map(Number);
-  
-  const dateObj = new Date(year, month - 1, day);
-  const monthNum = month; // 1-12
-  const dayNum = day;
-  const dayOfWeek = dateObj.getDay(); // 0=Sunday
-  
-  // DST 계산: 3월 둘째 주 일요일 2:00 AM ~ 11월 첫째 주 일요일 2:00 AM
-  let isDST = false;
-  if (monthNum > 3 && monthNum < 11) {
-    // 4월~10월은 확실히 DST
-    isDST = true;
-  } else if (monthNum === 3) {
-    // 3월: 둘째 주 일요일 2:00 AM 이후
-    // 둘째 주 일요일 = 8일부터 14일 사이의 일요일
-    const secondSunday = 8 + (7 - dayOfWeek) % 7;
-    if (dayNum > secondSunday || (dayNum === secondSunday && hour >= 2)) {
-      isDST = true;
-    }
-  } else if (monthNum === 11) {
-    // 11월: 첫째 주 일요일 2:00 AM 이전
-    // 첫째 주 일요일 = 1일부터 7일 사이의 일요일
-    const firstSunday = 1 + (7 - dayOfWeek) % 7;
-    if (dayNum < firstSunday || (dayNum === firstSunday && hour < 2)) {
-      isDST = true;
-    }
-  }
-  
-  // CST = UTC-6, CDT = UTC-5
-  const offsetHours = isDST ? -5 : -6;
-  const sign = offsetHours >= 0 ? '+' : '-';
-  const abs = Math.abs(offsetHours);
-  return `${sign}${String(abs).padStart(2, '0')}:00`;
-};
-
-// Helper: UTC 시간을 Chicago 시간으로 변환
-const utcToChicago = (utcTime: string): { date: string; time: string } => {
-  const date = new Date(utcTime);
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
-  
-  const parts = formatter.formatToParts(date);
-  const year = parts.find(p => p.type === 'year')?.value || '';
-  const month = parts.find(p => p.type === 'month')?.value || '';
-  const day = parts.find(p => p.type === 'day')?.value || '';
-  const hour = parts.find(p => p.type === 'hour')?.value || '';
-  const minute = parts.find(p => p.type === 'minute')?.value || '';
-  
-  return {
-    date: `${year}-${month}-${day}`,
-    time: `${hour}:${minute}`,
-  };
-};
-
-// Helper: Chicago 시간을 UTC로 변환
-const chicagoToUtc = (dateStr: string, timeStr: string): string => {
-  const offset = getChicagoOffset(dateStr, timeStr);
-  return `${dateStr}T${timeStr}:00${offset}`;
-};
-
 export async function POST(request: NextRequest) {
   try {
     // Admin 인증 확인
@@ -121,15 +50,12 @@ export async function POST(request: NextRequest) {
       const oldStartTime = reservation.start_time;
       const oldEndTime = reservation.end_time;
 
-      // UTC 시간을 Chicago 시간으로 변환
-      const startChicago = utcToChicago(oldStartTime);
-      const endChicago = utcToChicago(oldEndTime);
-
-      // 올바른 오프셋으로 다시 UTC로 변환
-      const newStartTime = chicagoToUtc(startChicago.date, startChicago.time);
-      const newEndTime = chicagoToUtc(endChicago.date, endChicago.time);
-
-      const changed = oldStartTime !== newStartTime || oldEndTime !== newEndTime;
+      // timestamptz already identifies an instant. Reinterpreting it as local
+      // time cannot recover a historical booking's intended time and can corrupt it.
+      const newStartTime = new Date(oldStartTime).toISOString();
+      const newEndTime = new Date(oldEndTime).toISOString();
+      const changed = Date.parse(oldStartTime) !== Date.parse(newStartTime) ||
+        Date.parse(oldEndTime) !== Date.parse(newEndTime);
 
       fixedReservations.push({
         id: reservation.id,
@@ -167,10 +93,10 @@ export async function POST(request: NextRequest) {
       changed: changedCount,
       reservations: fixedReservations,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fixing timezone:', error);
     return NextResponse.json(
-      { error: 'Failed to fix timezone', details: error.message },
+      { error: 'Failed to fix timezone', details: error instanceof Error ? error.message : undefined },
       { status: 500 }
     );
   }
