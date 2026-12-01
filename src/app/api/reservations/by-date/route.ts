@@ -1,6 +1,6 @@
+import { chicagoDayBounds } from '@/lib/chicagoTime';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { checkAdminAuth } from '@/lib/auth';
 
 // Helper: UTC 시간을 Chicago 시간으로 변환
 const utcToChicago = (utcTime: string): { date: string; time: string } => {
@@ -13,7 +13,7 @@ const utcToChicago = (utcTime: string): { date: string; time: string } => {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   });
   
   const parts = formatter.formatToParts(date);
@@ -31,12 +31,6 @@ const utcToChicago = (utcTime: string): { date: string; time: string } => {
 
 export async function GET(request: NextRequest) {
   try {
-    // Admin 인증 확인 (선택적)
-    // const isAuthenticated = await checkAdminAuth();
-    // if (!isAuthenticated) {
-    //   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // }
-
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date'); // YYYY-MM-DD 형식 (Chicago 시간 기준)
     const roomType = searchParams.get('roomType'); // 'small' or 'large'
@@ -50,16 +44,7 @@ export async function GET(request: NextRequest) {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // 해당 날짜의 시작 시간 (Chicago 시간 00:00)을 UTC로 변환
-    // Chicago 시간대를 고려하여 UTC 범위 계산
-    // 예: 2026-01-17 00:00:00 CST (UTC-6) = 2026-01-17 06:00:00 UTC
-    // 예: 2026-01-17 23:59:59 CST (UTC-6) = 2026-01-18 05:59:59 UTC
-    const dayStart = `${date}T00:00:00-06:00`; // CST로 가정 (1월이므로 DST 아님)
-    const dayEnd = `${date}T23:59:59-06:00`;
-
-    // UTC로 변환
-    const dayStartUtc = new Date(dayStart).toISOString();
-    const dayEndUtc = new Date(dayEnd).toISOString();
+    const { start: dayStartUtc, end: dayEndUtc } = chicagoDayBounds(date);
 
     // 예약 조회 (해당 날짜의 시작 시간이 포함된 모든 예약)
     let query = supabaseAdmin
@@ -109,10 +94,10 @@ export async function GET(request: NextRequest) {
       total: formattedReservations.length,
       reservations: formattedReservations,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching reservations by date:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch reservations', details: error.message },
+      { error: 'Failed to fetch reservations', details: error instanceof Error ? error.message : undefined },
       { status: 500 }
     );
   }
